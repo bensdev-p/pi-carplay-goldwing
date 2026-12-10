@@ -1,0 +1,30 @@
+{
+  "image": "roadside.png",
+  "frameWidth": 22,
+  "frameHeight": 30,
+  "anchor": [
+    11,
+    27
+  ],
+  "palette": "master",
+  "animations": {
+    "tree": {
+      "row": 0,
+      "frames": 5,
+      "fps": 0,
+      "loop": false
+    },
+    "lamp": {
+      "row": 1,
+      "frames": 1,
+      "fps": 0,
+      "loop": false
+    },
+    "tires": {
+      "row": 2,
+      "frames": 1,
+      "fps": 0,
+      "loop": false
+    }
+  }
+}

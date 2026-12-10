@@ -10,6 +10,8 @@ import { writeMasterPalette, writePreview } from './lib/pixel';
 import { buildDolphin } from './dolphin';
 import { buildGull } from './gull';
 import { buildSplash } from './splash';
+import { buildCar } from './car';
+import { buildRoadside } from './roadside';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.join(ROOT, 'assets/sprites');
@@ -19,6 +21,8 @@ const BUILDERS: Record<string, (out: string) => unknown> = {
   dolphin: buildDolphin,
   gull: buildGull,
   splash: buildSplash,
+  car: buildCar,
+  roadside: buildRoadside,
 };
 
 const only = process.argv.slice(2);

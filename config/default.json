@@ -39,14 +39,16 @@
       "spectrum",
       "clock",
       "marquee",
-      "dolphins"
+      "dolphins",
+      "drift"
     ],
     "enabled": {
       "boot": true,
       "spectrum": true,
       "clock": true,
       "marquee": true,
-      "dolphins": true
+      "dolphins": true,
+      "drift": true
     },
     "startScene": "boot",
     "overrides": {}

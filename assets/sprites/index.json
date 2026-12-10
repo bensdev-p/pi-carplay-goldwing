@@ -1,7 +1,10 @@
 {
   "sheets": [
+    "beam",
+    "car",
     "dolphin",
     "gull",
+    "roadside",
     "splash"
   ]
 }

@@ -19,6 +19,8 @@ export class DotPanel {
   private small: Layer;
   private mask: Layer;
   private lut: RGB[] = [];
+  /** Unlit dots are fully transparent (for HUDs drawn over a scene). */
+  private transparent = false;
 
   constructor(
     readonly cols: number,
@@ -65,7 +67,8 @@ export class DotPanel {
   }
 
   /** Map levels to colors: 0 = ghost (unlit dot), 1..7 = ramp[1..7]. */
-  setPalette(pal: Palette, ghost = true) {
+  setPalette(pal: Palette, ghost = true, transparent = false) {
+    this.transparent = transparent;
     const r0 = pal.rampRGB[0];
     const k = pal.mode === 'night' ? 0.55 : 1;
     const off: RGB = ghost ? [r0[0] * k, r0[1] * k, r0[2] * k] : [0, 0, 0];
@@ -131,13 +134,13 @@ export class DotPanel {
       d[o] = c[0];
       d[o + 1] = c[1];
       d[o + 2] = c[2];
-      d[o + 3] = 255;
+      d[o + 3] = this.transparent && lv[i] === 0 ? 0 : 255;
     }
     this.small.ctx.putImageData(this.img, 0, 0);
     const smooth = g.imageSmoothingEnabled;
     g.imageSmoothingEnabled = false;
     g.drawImage(this.small.canvas as CanvasImageSource, x, y, this.width, this.height);
     g.imageSmoothingEnabled = smooth;
-    if (this.dot < this.pitch || this.round) g.drawImage(this.mask.canvas as CanvasImageSource, x, y);
+    if (!this.transparent && (this.dot < this.pitch || this.round)) g.drawImage(this.mask.canvas as CanvasImageSource, x, y);
   }
 }
