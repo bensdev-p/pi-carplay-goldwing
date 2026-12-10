@@ -16,6 +16,20 @@ CPU-side cost.
 | spectrum | 60 | 640x200 | 1× | 60.0 | 0.23 | 0.30 | 16.8 | 0 |
 | spectrum | 60 | 640x200 | 6× | 60.0 | 1.06 | 2.00 | 16.7 | 0 |
 
+### M2 (OEL style): 2026-12-10, 1280×400, 6 s per scene, panel fx on
+
+| scene | target | internal | cpu throttle | fps | work avg | work p95 | frame p95 | dropped |
+|---|---|---|---|---|---|---|---|---|
+| spectrum | 60 | 320x100 | 1× | 60.0 | 0.51 | 0.70 | 16.8 | 0 |
+| dolphins | 15 | 320x100 | 1× | 15.0 | 0.56 | 0.70 | 66.7 | 0 |
+| spectrum | 60 | 320x100 | 6× | 60.0 | 3.03 | 4.50 | 16.7 | 0 |
+| dolphins | 15 | 320x100 | 6× | 15.2 | 3.77 | 6.10 | 66.7 | 0 |
+
+"work" now includes the bloom downscale (`Renderer.present`). Dolphins draw
+about 25 tile blits, ≤8 sprite blits and ≤260 one-pixel particle rects per
+frame. All gradients, dithering and glow are baked at init or on a palette
+change.
+
 The spectrum scene draws 1 background blit, then ≤64 sub-rect blits (bars +
 peaks), all from glow layers baked once. No per-frame blur.
 

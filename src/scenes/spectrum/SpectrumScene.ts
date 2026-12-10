@@ -1,5 +1,5 @@
 import { resampleBands } from '../../audio/bands';
-import { makeLayer } from '../../core/assets';
+import { makeLayer } from '../../gfx/layer';
 import { Layer, bakeGlow, flipV } from '../../gfx/glow';
 import type { Scene, SceneContext, SceneFactory } from '../types';
 
@@ -12,18 +12,18 @@ import type { Scene, SceneContext, SceneFactory } from '../types';
 const DEFAULTS = {
   style: 'bottom' as 'bottom' | 'mirror', // mirror = bars grow up and down from the center line
   bands: 32,
-  segments: 18, // per bar
-  mirrorSegments: 10, // per half, used when style = mirror
-  pixelScale: 2, // 1280×400 → 640×200 internal
-  marginX: 14, // internal px
-  marginTop: 12,
-  marginBottom: 12,
-  barFill: 0.72, // bar width as a fraction of band pitch
-  segGap: 2, // px between segments
-  barFallRate: 30, // segments / s
+  segments: 12, // per bar
+  mirrorSegments: 7, // per half, used when style = mirror
+  pixelScale: 4, // 1280×400 → 320×100 internal (OEL-like chunky pixels)
+  marginX: 6, // internal px
+  marginTop: 5,
+  marginBottom: 5,
+  barFill: 0.7, // bar width as a fraction of band pitch
+  segGap: 1, // px between segments
+  barFallRate: 20, // segments / s
   peakHold: 0.55, // s before a peak dot starts falling
-  peakGravity: 55, // segments / s²
-  glowBlur: 5, // px (internal), baked once
+  peakGravity: 36, // segments / s²
+  glowBlur: 2, // px (internal), baked once; the panel bloom adds the rest
   /** Color zones: [fraction of height where zone starts, ramp index]. */
   zones: [
     [0.0, 4],

@@ -32,7 +32,8 @@ export interface SceneContext {
 export interface Scene {
   readonly id: string;
   readonly title: string;
-  readonly targetFps: 60 | 30;
+  /** Frames per second this scene renders at (e.g. 60 smooth, 30, or 16 for stepped OEL-style animation). */
+  readonly targetFps: number;
   /** Internal resolution = display / pixelScale. */
   readonly pixelScale: number;
   readonly nowPlayingStrip?: 'top' | 'bottom' | 'none';

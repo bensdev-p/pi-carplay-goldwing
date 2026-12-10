@@ -4,3 +4,4 @@ config/config.json
 *.log
 .DS_Store
 tools/bench/out/
+tools/sprites/preview/

@@ -1,0 +1,14 @@
+GIMP Palette
+Name: Idle Display Master
+Columns: 10
+#
+  2  11  46	ramp0 (ghost)
+  6  24  92	ramp1
+ 11  44 158	ramp2
+ 22  80 238	ramp3
+ 47 120 255	ramp4
+ 94 164 255	ramp5
+162 212 255	ramp6
+232 247 255	ramp7 (brightest)
+ 63 230 255	accent
+255 255 255	hot

@@ -37,12 +37,25 @@ function configApi(): Plugin {
   };
 }
 
+/** Build: copy /assets (sprites etc.) into dist/assets so the Pi server can serve them. */
+function copyAssets(): Plugin {
+  return {
+    name: 'idle-copy-assets',
+    apply: 'build',
+    closeBundle() {
+      fs.cpSync(path.resolve(__dirname, 'assets'), path.resolve(__dirname, 'dist/assets'), { recursive: true });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [configApi()],
+  plugins: [configApi(), copyAssets()],
+  publicDir: false,
   base: './',
   server: { host: true, port: 5173 },
   build: {
     target: 'chrome110',
     assetsInlineLimit: 0,
+    assetsDir: 'bundle', // keep /assets for sprites
   },
 });

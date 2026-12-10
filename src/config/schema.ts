@@ -16,6 +16,8 @@ export interface AppConfig {
     defaultPixelScale: number;
     /** false = nearest-neighbor upscale (chunky pixels). */
     smoothScaling: boolean;
+    /** OEL panel look, each 0..1 (0 = off): phosphor bloom, dark gaps between pixels, edge shading. */
+    fx: { glow: number; pixelGrid: number; vignette: number };
   };
   theme: {
     palette: string;

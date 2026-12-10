@@ -88,6 +88,18 @@ export class ConfigStore {
     if (p.has('debug')) c.debug.overlay = p.get('debug') !== '0';
     if (p.has('throttle')) c.debug.throttle = p.get('throttle') as AppConfig['debug']['throttle'];
     if (p.has('palette')) c.theme.palette = p.get('palette')!;
+    if (p.has('fx')) {
+      // ?fx=0 disables the panel effects; ?fx=glow:0.8,grid:0.3
+      const v = p.get('fx')!;
+      if (v === '0') c.display.fx = { glow: 0, pixelGrid: 0, vignette: 0 };
+      for (const part of v.split(',')) {
+        const [k, n] = part.split(':');
+        if (n === undefined) continue;
+        if (k === 'glow') c.display.fx.glow = +n;
+        if (k === 'grid') c.display.fx.pixelGrid = +n;
+        if (k === 'vignette') c.display.fx.vignette = +n;
+      }
+    }
     if (p.has('dim')) c.theme.dimMode = p.get('dim') as AppConfig['theme']['dimMode'];
     if (p.has('attract')) c.attract.enabled = p.get('attract') !== '0';
     if (p.has('audio')) c.audio.source = p.get('audio') as AppConfig['audio']['source'];

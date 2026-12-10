@@ -1,4 +1,4 @@
-import { makeLayer } from '../core/assets';
+import { makeLayer } from './layer';
 
 export type Layer = ReturnType<typeof makeLayer>;
 

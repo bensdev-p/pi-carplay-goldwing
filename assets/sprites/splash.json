@@ -1,0 +1,18 @@
+{
+  "image": "splash.png",
+  "frameWidth": 26,
+  "frameHeight": 20,
+  "anchor": [
+    13,
+    18
+  ],
+  "palette": "master",
+  "animations": {
+    "burst": {
+      "row": 0,
+      "frames": 7,
+      "fps": 14,
+      "loop": false
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "image": "gull.png",
+  "frameWidth": 16,
+  "frameHeight": 11,
+  "anchor": [
+    8,
+    5
+  ],
+  "palette": "master",
+  "animations": {
+    "flap": {
+      "row": 0,
+      "frames": 6,
+      "fps": 9,
+      "loop": true
+    }
+  }
+}

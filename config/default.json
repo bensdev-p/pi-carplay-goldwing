@@ -3,11 +3,16 @@
     "width": 1280,
     "height": 400,
     "physicalMm": null,
-    "defaultPixelScale": 2,
-    "smoothScaling": false
+    "defaultPixelScale": 4,
+    "smoothScaling": false,
+    "fx": {
+      "glow": 0.55,
+      "pixelGrid": 0.5,
+      "vignette": 0.6
+    }
   },
   "theme": {
-    "palette": "blue",
+    "palette": "oel",
     "brightness": 1.0,
     "nightBrightness": 0.45,
     "dimMode": "auto"
@@ -27,15 +32,25 @@
     "seed": 1984
   },
   "scenes": {
-    "order": ["spectrum"],
-    "enabled": { "spectrum": true },
+    "order": [
+      "spectrum",
+      "dolphins"
+    ],
+    "enabled": {
+      "spectrum": true,
+      "dolphins": true
+    },
     "startScene": "spectrum",
     "overrides": {}
   },
   "attract": {
     "enabled": true,
     "intervalSec": 45,
-    "transitions": ["wipe", "dissolve", "scanline"],
+    "transitions": [
+      "wipe",
+      "dissolve",
+      "scanline"
+    ],
     "transitionMs": 900
   },
   "debug": {

@@ -20,6 +20,13 @@ export interface ThemeDef {
 }
 
 export const THEMES: Record<string, ThemeDef> = {
+  oel: {
+    id: 'oel',
+    name: 'Aqua OEL',
+    ramp: ['#031a1e', '#06343a', '#0b5a63', '#118690', '#19b2bb', '#2bd8dc', '#6af4f0', '#d4fffb'],
+    accent: '#a8fff8',
+    hot: '#ffffff',
+  },
   blue: {
     id: 'blue',
     name: 'Blue Glow',
@@ -84,7 +91,7 @@ let paletteVersion = 0;
  * cockpit at night.
  */
 export function resolvePalette(themeId: string, mode: DisplayMode, brightness: number): Palette {
-  const t = THEMES[themeId] ?? THEMES.blue;
+  const t = THEMES[themeId] ?? THEMES.oel;
   const k = Math.max(0.05, Math.min(1, brightness));
   const rampRGB = t.ramp.map((c) => scaleRgb(hexToRgb(c), k));
   const ghostK = mode === 'night' ? 0.55 : 1;

@@ -93,6 +93,7 @@ export class IdleDisplay {
   ) {
     const cfg = store.config;
     this.renderer = new Renderer(host, cfg.display.width, cfg.display.height, cfg.display.smoothScaling);
+    this.renderer.applyFx(cfg.display.fx);
     this.theme = new ThemeManager(() => this.store.config);
     this.perf.throttle = cfg.debug.throttle;
     this.perf.throttleFactor = cfg.debug.throttleFactor;
@@ -297,6 +298,7 @@ export class IdleDisplay {
     ctx.audio = this.audio.sample(ctx.clock.t);
     scene.update(dt, ctx);
     scene.render(this.renderer.ctx, ctx);
+    this.renderer.present();
     const work = performance.now() - t0;
     this.perf.applyHardThrottle(work);
     this.perf.record(nowMs, work, intervalMs);

@@ -5,6 +5,13 @@ analyzers, dot-matrix text, demo-mode scenes) for a Raspberry Pi 4 driving a
 wide bar LCD in the radio opening of a 1984 GL1200 fairing. All artwork and
 animation is original: no manufacturer logos, wordmarks or liveries.
 
+**Look:** modeled on the early-2000s *organic EL* head-unit displays:
+chunky pixels (320×100 internal on a 1280×400 panel, close to the classic
+256×64 OEL density), one aqua hue on black, heavy ordered dithering instead of
+flat fills, a visible dot grid, phosphor bloom, and stepped ~15 fps
+frame-by-frame motion for the illustrated scenes. The style is the reference;
+no original clips, artwork or brand marks are used or traced.
+
 TypeScript + Vite + Canvas 2D. Runs full-screen in Chromium kiosk mode, and is
 built to drop into the Electron CarPlay app later (`src/embed.ts`).
 
@@ -25,7 +32,8 @@ npm run build && npm run serve   # production build on http://127.0.0.1:8080/?ki
 | `scene=spectrum` | start scene |
 | `debug=1` | show the debug overlay |
 | `throttle=soft\|hard` | Pi 4 throttle (see below) |
-| `palette=blue\|cyan\|green\|amber` | theme |
+| `palette=oel\|blue\|cyan\|green\|amber` | theme (default `oel`, aqua) |
+| `fx=0` or `fx=glow:0.8,grid:0.3,vignette:0.5` | panel effects (bloom / pixel grid / edge shading) |
 | `dim=auto\|day\|night` | day/night mode |
 | `o.<key>=<value>` | scene option override for the start scene, e.g. `o.style=mirror` |
 | `bench=8` | benchmark every scene for 8 s and show the results on screen |
@@ -64,6 +72,44 @@ Drop an audio file onto the page to drive the visuals with real FFT data.
   throttling) and prints a markdown table. Results go in `docs/PERF.md`.
   On the Pi, open `/?kiosk&bench=8`.
 
+## Panel effects (`display.fx` in the config)
+
+- **glow:** each frame is downscaled twice into a tiny canvas, which CSS scales
+  up smoothly and screen-blends over the image. It costs two small
+  `drawImage` calls per frame and uses no blur filters.
+- **pixelGrid:** dark gaps between pixels, the OEL dot look. Static CSS, no
+  per-frame cost.
+- **vignette:** inner edge shading. Static CSS.
+
+All three are 0..1. Lower `pixelGrid` if sunlight readability suffers.
+
+## Sprites
+
+Sprites are PNG sheets in `assets/sprites/`, one animation per row, each with
+a JSON manifest:
+
+```json
+{ "image": "dolphin.png", "frameWidth": 38, "frameHeight": 32, "anchor": [19, 16], "palette": "master",
+  "animations": { "swim": { "row": 0, "frames": 8, "fps": 10, "loop": true },
+                  "leap": { "row": 1, "frames": 11, "fps": 0, "loop": false, "angles": [-60, -48, "…"] } } }
+```
+
+- `npm run sprites` regenerates them from the scripts in `tools/sprites/`
+  (the dolphin, gull and splash scripts). 4× previews go to
+  `tools/sprites/preview/`.
+- Sheets marked `"palette": "master"` use the colors in
+  `assets/sprites/master-palette.gpl` (load it in Aseprite). At runtime those
+  exact colors are remapped to the active theme and day/night brightness, and
+  to darker "underwater" variants. Any other color is kept as drawn.
+- `angles` lets a scene pick a frame by direction or pitch instead of by
+  time.
+- Redraw a sheet in Aseprite, keep the frame grid and the manifest, and no
+  code changes are needed.
+
+Shared helpers: `src/gfx/parallax.ts` (tiling layers at fractions of the
+camera speed), `src/gfx/particles.ts` (allocation-free pool),
+`src/gfx/pixels.ts` (dithered gradients, seamless noise for tiles).
+
 ## Layout
 
 ```
@@ -73,10 +119,11 @@ src/app.ts     IdleDisplay: loop, renderer, scenes, audio, theme, input, HUD, be
 src/core/      loop (per-scene fps pacing), renderer (internal res → pixelated upscale), perf, rng, sun
 src/audio/     AudioSource interface, ProceduralSource (default), WebAudioSource, LoopbackSource (stub)
 src/meta/      NowPlaying interface, MockProvider
-src/gfx/       palettes/themes, theme manager (auto day/night from the sun), glow baking
+src/gfx/       themes, day/night manager, glow baking, sprites, parallax, particles, dither helpers
 src/input/     InputManager (key → action, long-press)
 src/scenes/    types.ts (Scene interface), registry.ts (add scenes here), one folder per scene
 src/ui/        debug overlay
+tools/sprites/ sprite generator scripts (npm run sprites)
 tools/bench/   headless benchmark runner
 ```
 

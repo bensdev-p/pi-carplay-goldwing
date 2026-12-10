@@ -1,7 +1,11 @@
+import { SpriteManifest, SpriteSheet } from '../gfx/sprites';
+
 /**
- * Asset cache. M1 only needs images; sprite sheets + manifests arrive in M2.
+ * Asset cache: images and sprite sheets (assets/sprites/<name>.png + .json).
  */
 export class AssetStore {
+  private sheets = new Map<string, Promise<SpriteSheet>>();
+
   private images = new Map<string, Promise<HTMLImageElement>>();
   constructor(readonly base = import.meta.env?.BASE_URL ?? '/') {}
 
@@ -12,28 +16,32 @@ export class AssetStore {
         const img = new Image();
         img.onload = () => resolve(img);
         img.onerror = () => reject(new Error(`image failed: ${path}`));
-        img.src = this.base.replace(/\/$/, '') + '/' + path.replace(/^\//, '');
+        img.src = this.url(path);
       });
       this.images.set(path, p);
     }
     return p;
   }
+
+  url(path: string) {
+    return this.base.replace(/\/$/, '') + '/' + path.replace(/^\//, '');
+  }
+
+  /** Load a sprite sheet by name from assets/sprites/. Cached; shared between scenes. */
+  sheet(name: string): Promise<SpriteSheet> {
+    let p = this.sheets.get(name);
+    if (!p) {
+      p = (async () => {
+        const res = await fetch(this.url(`assets/sprites/${name}.json`));
+        if (!res.ok) throw new Error(`sprite manifest ${name}: ${res.status}`);
+        const manifest = (await res.json()) as SpriteManifest;
+        const img = await this.image(`assets/sprites/${manifest.image}`);
+        return new SpriteSheet(name, manifest, img);
+      })();
+      this.sheets.set(name, p);
+    }
+    return p;
+  }
 }
 
-/** Offscreen canvas helper: OffscreenCanvas where available, else a detached <canvas>. */
-export function makeLayer(w: number, h: number): { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: CanvasRenderingContext2D } {
-  const W = Math.max(1, Math.ceil(w));
-  const H = Math.max(1, Math.ceil(h));
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const canvas = new OffscreenCanvas(W, H);
-    const ctx = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
-    ctx.imageSmoothingEnabled = false;
-    return { canvas, ctx };
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  return { canvas, ctx };
-}
+export { makeLayer } from '../gfx/layer';
