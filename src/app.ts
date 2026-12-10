@@ -18,6 +18,10 @@ import { SCENES, findScene } from './scenes/registry';
 import type { Scene, SceneContext } from './scenes/types';
 import { DebugOverlay } from './ui/debugOverlay';
 import { NowPlayingStrip } from './ui/NowPlayingStrip';
+import { SettingsMenu } from './ui/SettingsMenu';
+import { Transition } from './ui/Transition';
+import { makeLayer } from './gfx/layer';
+import type { TransitionId } from './config/schema';
 
 export interface IdleDisplayOptions {
   /** Pre-loaded config store (Electron passes its own backend). */
@@ -83,7 +87,12 @@ export class IdleDisplay {
   private t0 = performance.now();
   private lastAction = '';
   private leavingOneShot = false;
+  private benching = false;
   private strip = new NowPlayingStrip();
+  private transition: Transition | null = null;
+  private attractT = 0;
+  private transitionIdx = 0;
+  readonly menu: SettingsMenu;
   private unsubMeta: (() => void) | null = null;
   private onResize = () => this.renderer.fitToWindow(this.fit);
 
@@ -109,6 +118,18 @@ export class IdleDisplay {
     this.ctx.nowPlaying = metadata.current();
     this.unsubMeta = metadata.subscribe((np) => (this.ctx.nowPlaying = np));
     this.loop = new FrameLoop(this.frame);
+    this.menu = new SettingsMenu({
+      config: this.store.config,
+      update: (mut) => this.store.update(mut),
+      scenes: () => this.playlist().map((id) => ({ id, title: findScene(id)!.title })),
+      currentScene: () => this.sceneId,
+      paletteChanged: () => {
+        this.theme.refresh(true);
+        this.applyPalette();
+      },
+      goTo: (id) => void this.setScene(id, 'wipe', 500),
+      fxChanged: () => this.renderer.applyFx(this.store.config.display.fx),
+    });
     if (keyTarget) {
       this.input = new InputManager(store.keymap, (a) => this.action(a));
       this.input.attach(keyTarget);
@@ -174,7 +195,7 @@ export class IdleDisplay {
     return list.length ? list : SCENES.filter((s) => !s.oneShot).map((s) => s.id);
   }
 
-  async setScene(id: string) {
+  async setScene(id: string, transition?: TransitionId, transitionMs = this.store.config.attract.transitionMs) {
     const factory = findScene(id) ?? findScene(this.playlist()[0]) ?? SCENES[0];
     const token = ++this.switchToken;
     const next = factory.create();
@@ -184,6 +205,13 @@ export class IdleDisplay {
     ctx.overrides = this.store.config.scenes.overrides[factory.id] ?? {};
     if (next.preload) await next.preload(ctx);
     if (token !== this.switchToken) return; // superseded
+    // Copy the outgoing frame before the canvas is resized (which clears it).
+    let snap: ReturnType<typeof makeLayer> | null = null;
+    if (transition && this.scene) {
+      const src = this.renderer.canvas;
+      snap = makeLayer(src.width, src.height);
+      snap.ctx.drawImage(src, 0, 0);
+    }
     this.scene?.dispose();
     this.renderer.setPixelScale(scale);
     ctx.width = this.renderer.width;
@@ -196,15 +224,39 @@ export class IdleDisplay {
     next.init(ctx);
     this.scene = next;
     this.sceneId = factory.id;
-    this.loop.targetFps = next.targetFps;
-    this.perf.targetFps = next.targetFps;
+    this.transition = snap
+      ? new Transition(snap.canvas as CanvasImageSource, ctx.width, ctx.height, transition!, transitionMs, scale)
+      : null;
+    this.attractT = 0;
+    this.applyFps();
     this.perf.reset();
   }
 
-  step(dir: 1 | -1) {
+  /** Menu closed: re-init the scene so changed settings (12/24 h, etc.) apply. */
+  private afterMenu() {
+    if (this.scene) this.scene.init(this.ctx);
+    this.applyFps();
+  }
+
+  /** Loop rate: the scene's own, raised to 30 while a transition or the menu animates. */
+  private applyFps() {
+    const base = this.scene?.targetFps ?? 30;
+    const fps = this.transition || this.menu.open ? Math.max(30, base) : base;
+    this.loop.targetFps = fps;
+    this.perf.targetFps = fps;
+  }
+
+  /** Next attract transition (cycles the configured list). */
+  private nextTransition(): TransitionId {
+    const list = this.store.config.attract.transitions;
+    if (!list.length) return 'wipe';
+    return list[this.transitionIdx++ % list.length];
+  }
+
+  step(dir: 1 | -1, transition?: TransitionId, ms?: number) {
     const list = this.playlist();
     const i = list.indexOf(this.sceneId);
-    return this.setScene(list[(i + dir + list.length) % list.length]);
+    return this.setScene(list[(i + dir + list.length) % list.length], transition, ms);
   }
 
   // -------------------------------------------------------------------- audio
@@ -245,12 +297,18 @@ export class IdleDisplay {
   // ------------------------------------------------------------------- input
   action(a: Action) {
     this.lastAction = a;
+    this.attractT = 0;
+    if (this.menu.open) {
+      this.menu.action(a);
+      if (!this.menu.open) this.afterMenu();
+      return;
+    }
     switch (a) {
       case 'next':
-        void this.step(1);
+        void this.step(1, 'wipe', 450);
         break;
       case 'prev':
-        void this.step(-1);
+        void this.step(-1, 'wipe', 450);
         break;
       case 'toggleDim':
         this.theme.toggle();
@@ -278,9 +336,13 @@ export class IdleDisplay {
         else void this.host.requestFullscreen?.();
         break;
       case 'settings':
+        this.menu.show();
+        this.applyFps();
+        break;
       case 'attractToggle':
+        this.store.update((c) => (c.attract.enabled = !c.attract.enabled));
+        break;
       case 'back':
-        // Settings overlay + attract mode arrive in a later milestone.
         break;
     }
   }
@@ -311,6 +373,14 @@ export class IdleDisplay {
     ctx.clock.now = new Date();
     if (this.theme.refresh()) this.applyPalette();
     ctx.audio = this.audio.sample(ctx.clock.t);
+    if (this.menu.open) {
+      this.menu.update(dt);
+      if (this.menu.open) this.menu.render(this.renderer.ctx, ctx.width, ctx.height, ctx.pixelScale, ctx.palette);
+      else this.afterMenu();
+      this.renderer.present();
+      this.perf.record(nowMs, performance.now() - t0, intervalMs);
+      return;
+    }
     scene.update(dt, ctx);
     scene.render(this.renderer.ctx, ctx);
     const where = scene.nowPlayingStrip;
@@ -318,10 +388,27 @@ export class IdleDisplay {
       this.strip.update(dt, ctx.nowPlaying);
       this.strip.render(this.renderer.ctx, where, ctx.width, ctx.height, ctx.pixelScale, ctx.palette);
     }
+    if (this.transition) {
+      this.transition.update(dt);
+      this.transition.render(this.renderer.ctx, ctx.palette);
+      if (this.transition.finished) {
+        this.transition = null;
+        this.applyFps();
+      }
+    }
     this.renderer.present();
     if (scene.finished && !this.leavingOneShot) {
       this.leavingOneShot = true;
-      void this.setScene(this.playlist()[0]).finally(() => (this.leavingOneShot = false));
+      void this.setScene(this.playlist()[0], 'dissolve', 1100).finally(() => (this.leavingOneShot = false));
+    }
+    // Attract mode: advance through the playlist on a timer.
+    const at = this.store.config.attract;
+    if (at.enabled && !scene.oneShot && !this.transition && !this.benching) {
+      this.attractT += dt;
+      if (this.attractT >= at.intervalSec) {
+        this.attractT = 0;
+        void this.step(1, this.nextTransition());
+      }
     }
     const work = performance.now() - t0;
     this.perf.applyHardThrottle(work);
@@ -348,6 +435,7 @@ export class IdleDisplay {
     const out: BenchResult[] = [];
     const wait = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
     if (!this.running) this.start();
+    this.benching = true;
     for (const id of ids) {
       await this.setScene(id);
       await wait(warmup);
@@ -369,6 +457,7 @@ export class IdleDisplay {
         frames: s.frames,
       });
     }
+    this.benching = false;
     return out;
   }
 }
