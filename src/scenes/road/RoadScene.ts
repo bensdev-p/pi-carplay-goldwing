@@ -51,6 +51,8 @@ export interface RoadSceneConfig {
   kerbs: boolean;
   /** Sparks when leaned over hard: 'boards' (bagger floorboards), 'knee' (GP knee slider / peg). */
   sparks?: 'boards' | 'knee';
+  /** How far the racing line swings across the road (1 = full width of the line). */
+  lineSwing?: number;
   hud: 'race' | 'touring';
   mphPerUnit: number;
   build(track: RoadTrack, rng: Rng): void;
@@ -120,7 +122,6 @@ export class RoadScene implements Scene {
   private zP = 900;
   /** Low-passed curvature, so the skyline and racing line move smoothly instead of segment by segment. */
   private curveSm = 0;
-  private aheadSm = 0;
   private near: Rider[] = [];
   private riders: Rider[] = [];
   private tmp = { x: 0, y: 0, s: 0 };
@@ -463,7 +464,6 @@ export class RoadScene implements Scene {
     const ahead = this.track.curveAt(this.camZ + zP + SEG * 6);
     const here = this.track.curveAt(this.camZ + zP + SEG * 1);
     this.curveSm += (here - this.curveSm) * Math.min(1, dt * 2.5);
-    this.aheadSm += (ahead - this.aheadSm) * Math.min(1, dt * 2.5);
     const energy = Math.min(1, a.level * 1.5);
     const vmax = cfg.speed[0] + (cfg.speed[1] - cfg.speed[0]) * (0.55 + 0.45 * energy);
     const target = vmax * (1 - Math.min(0.6, Math.abs(ahead) * cfg.cornerBrake));
@@ -474,12 +474,15 @@ export class RoadScene implements Scene {
     this.trip += (this.v * dt * cfg.mphPerUnit) / 3600;
 
     // lateral line
-    const lineTarget = cfg.line === 'racing' ? racingLine(this.aheadSm, this.curveSm) : cfg.line;
-    this.px += (lineTarget - this.px) * Math.min(1, dt * 0.9);
+    const pz = this.camZ + zP;
+    const lineTarget = cfg.line === 'racing' ? this.racingLine(pz) : cfg.line;
+    this.px += (lineTarget - this.px) * Math.min(1, dt * 0.7);
     // lean into the curve, stronger with speed
     const maxLean = Math.abs(this.bikeAnim.angles![0]);
-    const leanT = Math.max(-maxLean, Math.min(maxLean, this.curveSm * this.v * cfg.leanGain));
-    this.lean += (leanT - this.lean) * Math.min(1, dt * 3);
+    // lean follows the bend the bike is in right now (the track already eases
+    // curves in and out), quick to pick up and quick to stand back up
+    const leanT = Math.max(-maxLean, Math.min(maxLean, this.track.curveAvg(pz - SEG, 3) * this.v * cfg.leanGain));
+    this.lean += (leanT - this.lean) * Math.min(1, dt * 6);
     // background pans against the curve: the bike's heading turning, so the
     // rate is curve × speed, scaled to a gentle pan, from the smoothed curve
     this.bgX += this.curveSm * this.v * dt * 0.00003;
@@ -487,7 +490,6 @@ export class RoadScene implements Scene {
     // rivals: breathe around the player's pace, follow their own line, overtake
     for (let ri = 0; ri < this.riders.length; ri++) {
       const r = this.riders[ri];
-      const rc = this.track.curveAt(r.z + SEG * 1);
       const rAhead = this.track.curveAt(r.z + SEG * 6);
       const vBefore = r.v;
       if (typeof cfg.line === 'number') {
@@ -513,9 +515,10 @@ export class RoadScene implements Scene {
       }
       r.brake = r.v < vBefore - 30 * dt ? Math.min(1, r.brake + dt * 5) : Math.max(0, r.brake - dt * 2);
       r.z += r.v * dt;
-      const line = cfg.line === 'racing' ? racingLine(rAhead, rc) : (cfg.line as number);
-      r.x += (line + r.xOff - r.x) * Math.min(1, dt * 0.9);
-      r.lean += (Math.max(-maxLean, Math.min(maxLean, rc * r.v * cfg.leanGain)) - r.lean) * Math.min(1, dt * 3);
+      const line = cfg.line === 'racing' ? this.racingLine(r.z) : (cfg.line as number);
+      r.x += (line + r.xOff - r.x) * Math.min(1, dt * 0.7);
+      const rLean = this.track.curveAvg(r.z - SEG, 3) * r.v * cfg.leanGain;
+      r.lean += (Math.max(-maxLean, Math.min(maxLean, rLean)) - r.lean) * Math.min(1, dt * 6);
       // keep the pack in view: respawn ahead when dropped, behind when far gone
       let dz = r.z - this.camZ;
       if (dz < -len / 2) dz += len;
@@ -604,6 +607,19 @@ export class RoadScene implements Scene {
       for (let j = 0; j < rs.length; j++) if (j !== i) test(rs[j].z, rs[j].x, i < j ? -1 : 1);
       r.x = Math.max(-0.88, Math.min(0.88, r.x + push * Math.min(1, dt * 8)));
     }
+  }
+
+  /**
+   * Lateral racing line at world z (road half-widths): wide before a bend,
+   * tight through it. Uses curves averaged over several segments, so a
+   * chicane or a run of S-bends gives a straight-ish line instead of a
+   * weave, scaled by the scene's lineSwing.
+   */
+  private racingLine(z: number) {
+    const ahead = this.track.curveAvg(z + SEG * 4, 8);
+    const here = this.track.curveAvg(z - SEG, 5);
+    const swing = this.cfg.lineSwing ?? 1;
+    return Math.max(-0.6, Math.min(0.6, (-ahead * 0.02 + here * 0.035) * swing));
   }
 
   private playerX() {
@@ -857,15 +873,6 @@ export class RoadScene implements Scene {
   }
 
   dispose() {}
-}
-
-/**
- * Lateral racing line (road half-widths) from the curve ahead and the curve
- * here: swing wide before a bend, clip the apex in it. Clamped, and fed
- * smoothed curves so it doesn't zig-zag segment to segment.
- */
-function racingLine(ahead: number, here: number) {
-  return Math.max(-0.6, Math.min(0.6, -ahead * 0.022 + here * 0.04));
 }
 
 /** Soft round light sprite (radial falloff, dithered edge), coloured `c`. */

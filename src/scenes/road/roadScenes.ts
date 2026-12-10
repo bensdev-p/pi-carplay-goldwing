@@ -89,6 +89,7 @@ const bagger: RoadSceneConfig = {
   clouds: 6,
   kerbs: true,
   sparks: 'boards', // floorboards scrape at full lean
+  lineSwing: 0.75,
   hud: 'race',
   mphPerUnit: 0.019,
   build(t, r) {
@@ -135,6 +136,7 @@ const gp: RoadSceneConfig = {
   mountains: { height: 0.12, roughness: 0.4, layers: 1 },
   kerbs: true,
   sparks: 'knee', // knee sliders and pegs touching down
+  lineSwing: 0.4, // tight, fast corners: keep the line from weaving
   hud: 'race',
   mphPerUnit: 0.0205,
   build(t, r) {

@@ -89,6 +89,15 @@ export class RoadTrack {
     return this.y[i] + (this.y[(i + 1) % n] - this.y[i]) * t;
   }
 
+  /** Mean curve over `n` segments starting at world z (smooths out chicanes and S-bends). */
+  curveAvg(z: number, n: number) {
+    const len = this.length;
+    const i0 = Math.floor(z / SEG);
+    let sum = 0;
+    for (let k = 0; k < n; k++) sum += this.curve[(((i0 + k) % len) + len) % len];
+    return sum / n;
+  }
+
   curveAt(z: number) {
     const n = this.length;
     return this.curve[((Math.floor(z / SEG) % n) + n) % n];
