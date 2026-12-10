@@ -1,10 +1,10 @@
 {
   "image": "splash.png",
-  "frameWidth": 26,
-  "frameHeight": 20,
+  "frameWidth": 52,
+  "frameHeight": 40,
   "anchor": [
-    13,
-    18
+    26,
+    38
   ],
   "palette": "master",
   "animations": {

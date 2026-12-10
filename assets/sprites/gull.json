@@ -1,10 +1,10 @@
 {
   "image": "gull.png",
-  "frameWidth": 16,
-  "frameHeight": 11,
+  "frameWidth": 32,
+  "frameHeight": 22,
   "anchor": [
-    8,
-    5
+    16,
+    10
   ],
   "palette": "master",
   "animations": {

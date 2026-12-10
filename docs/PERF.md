@@ -46,6 +46,25 @@ peaks), all from glow layers baked once. No per-frame blur.
 | gp | 30 | 320x100 | 30.0 / 1.90 | 29.2 / 17.2 / 26.8 | 1 |
 | touring | 30 | 320x100 | 30.0 / 1.60 | 30.0 / 13.4 / 15.6 | 0 |
 
+### Quality pass (2× sprites, 640×200 road/drift/dolphins): 2026-12-10, 1280×400, 6 s per scene, panel fx on
+
+| scene | target | internal | 1×: fps / work p95 (ms) | 6× throttle: fps / work p95 / max (ms) | dropped (6×) |
+|---|---|---|---|---|---|
+| spectrum | 60 | 320x100 | 59.8 / 0.50 | 60.0 / 4.30 / 10.5 | 0 |
+| clock | 30 | 640x200 | 30.0 / 0.70 | 30.0 / 6.70 / 8.0 | 0 |
+| marquee | 30 | 640x200 | 30.0 / 0.70 | 30.0 / 6.50 / 7.9 | 0 |
+| dolphins | 15 | 640x200 | 15.0 / 1.10 | 15.0 / 12.70 / 16.8 | 0 |
+| drift | 30 | 640x200 | 30.0 / 1.40 | 29.8 / 12.60 / 59.1 | 1 |
+| baggers | 30 | 640x200 | 30.0 / 3.20 | 30.0 / 22.50 / 33.2 | 0 |
+| gp | 30 | 640x200 | 30.0 / 3.40 | 30.2 / 25.10 / 29.5 | 0 |
+| touring | 30 | 640x200 | 30.0 / 2.60 | 29.8 / 20.30 / 28.3 | 1 |
+
+The road scenes doubled their pixel count and gained clouds, glows, sparks and
+animated crowds; at 6× they now use about 60–75 % of the 33 ms budget at p95
+(this container renders with software GL, so blits cost CPU here that the
+Pi's GPU takes over). If a Pi 4 drops frames, lower `drawDistance` in
+`RoadScene.init` or set `o.fps=24` for that scene.
+
 Budgets are 16.7 ms (60 fps), 33.3 ms (30) and 66.7 ms (15). Worst case
 at 6× is the GP scene at about half its budget at p95. What each scene does
 per frame:
@@ -54,12 +73,14 @@ per frame:
   one `putImageData` of cols×rows pixels → one scaled blit → one mask blit.
   Clock digits are glow-baked layers, one blit each.
 - **drift:** the track, kerbs, grass and lamp pools are baked once into a
-  world layer (≈1340×760). A frame is one sub-rect blit of it, one blit of
+  world layer (≈2860×1530 at 640×200). A frame is one sub-rect blit of it, one blit of
   the skid layer, two beam sprites, ≈20 depth-sorted sprites and ≤320 smoke
   rects. Skid marks fade with one `destination-out` fill every 2.5 s.
-- **road scenes:** the segment road fills about 6 rects per visible row
-  (≈60 rows), then ≈40–80 scaled prop blits and the riders. Sky and hill
-  layers are baked.
+- **road scenes:** the segment road fills one grass rect per segment and
+  about 5 rects per visible row (≈115 rows) from pre-mixed fog/light colour
+  tables, then ≈60–120 mip-filtered prop blits (far props thinned out), the
+  riders, and all additive lights in one blend-mode switch. Sky, clouds, hill
+  layers, light sprites and the headlight cone are baked.
 
 ## Raspberry Pi 4
 

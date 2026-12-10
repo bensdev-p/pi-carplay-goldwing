@@ -1,10 +1,10 @@
 {
   "image": "bikes.png",
-  "frameWidth": 50,
-  "frameHeight": 50,
+  "frameWidth": 100,
+  "frameHeight": 100,
   "anchor": [
-    25,
-    48
+    50,
+    96
   ],
   "palette": "master",
   "animations": {
@@ -29,8 +29,50 @@
         24
       ]
     },
-    "bagger": {
+    "touring_brake": {
       "row": 1,
+      "frames": 13,
+      "fps": 0,
+      "loop": false,
+      "angles": [
+        -24,
+        -20,
+        -16,
+        -12,
+        -8,
+        -4,
+        0,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24
+      ]
+    },
+    "bagger": {
+      "row": 2,
+      "frames": 13,
+      "fps": 0,
+      "loop": false,
+      "angles": [
+        -36,
+        -30,
+        -24,
+        -18,
+        -12,
+        -6,
+        0,
+        6,
+        12,
+        18,
+        24,
+        30,
+        36
+      ]
+    },
+    "bagger_brake": {
+      "row": 3,
       "frames": 13,
       "fps": 0,
       "loop": false,
@@ -51,7 +93,34 @@
       ]
     },
     "gp": {
-      "row": 2,
+      "row": 4,
+      "frames": 19,
+      "fps": 0,
+      "loop": false,
+      "angles": [
+        -54,
+        -48,
+        -42,
+        -36,
+        -30,
+        -24,
+        -18,
+        -12,
+        -6,
+        0,
+        6,
+        12,
+        18,
+        24,
+        30,
+        36,
+        42,
+        48,
+        54
+      ]
+    },
+    "gp_brake": {
+      "row": 5,
       "frames": 19,
       "fps": 0,
       "loop": false,

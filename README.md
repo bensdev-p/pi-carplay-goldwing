@@ -6,8 +6,9 @@ wide bar LCD in the radio opening of a 1984 GL1200 fairing. All artwork and
 animation is original: no manufacturer logos, wordmarks or liveries.
 
 **Look:** modeled on the early-2000s *organic EL* head-unit displays:
-chunky pixels (320×100 internal on a 1280×400 panel, close to the classic
-256×64 OEL density), one aqua hue on black, heavy ordered dithering instead of
+chunky pixels (640×200 internal on a 1280×400 panel for the illustrated
+scenes; the spectrum keeps the coarser 320×100 grid of the classic OEL
+bars), one aqua hue on black, heavy ordered dithering instead of
 flat fills, a visible dot grid, phosphor bloom, and stepped ~15 fps
 frame-by-frame motion for the illustrated scenes. The style is the reference;
 no original clips, artwork or brand marks are used or traced.
@@ -25,10 +26,10 @@ built to drop into the Electron CarPlay app later (`src/embed.ts`).
 | `clock` | VFD clock | 30 | seven-segment digits, AM/PM, date, seconds bar, dimmer + next sunrise/sunset annunciators |
 | `marquee` | Dot-matrix marquee | 30 | now-playing title (wipe-in, scroll), artist (typewriter), progress, beat light, level meter |
 | `dolphins` | Dolphins | 15 | stepped frame-by-frame OEL-style ocean scene |
-| `drift` | Night drift | 30 | two cars drifting in tandem on a mountain-pass loop, high 3/4 view; smoke, skid marks, beams, score |
-| `baggers` | Bagger race | 30 | pseudo-3D circuit at dusk, chase cam, 8 riders, position readout |
-| `gp` | Grand Prix night | 30 | floodlit night circuit, GP bikes with knee-out lean, 10 riders |
-| `touring` | Touring ride | 30 | the hero scene: a mid-80s full-dress tourer (Aspencade-inspired, rider only) on a sunset mountain highway with two riding buddies |
+| `drift` | Night drift | 30 | two cars drifting in tandem on a mountain-pass loop, high 3/4 view; smoke, skid marks, beams, rubbered-in racing line, score |
+| `baggers` | Bagger race | 30 | pseudo-3D circuit at dusk, chase cam, 8 riders, drifting clouds, cheering fans and marshal flags, floorboard sparks, brake lights, position readout |
+| `gp` | Grand Prix night | 30 | floodlit night circuit under a moon: light pools and lamp flares, GP bikes with knee-out lean and knee-slider sparks, tail-light glows, tyre smoke on the brakes, 10 riders |
+| `touring` | Touring ride | 30 | the hero scene: a mid-80s full-dress tourer (Aspencade-inspired, rider only) on a mountain highway with two riding buddies; slatted sunset, clouds, birds and a treeline by day; in night mode a moonlit ride with the headlight on (`o.sky=night` to preview) |
 
 Attract mode moves through the playlist (`scenes.order`) every
 `attract.intervalSec` seconds with a wipe, segment dissolve or scanline
@@ -111,7 +112,7 @@ Sprites are PNG sheets in `assets/sprites/`, one animation per row, each with
 a JSON manifest:
 
 ```json
-{ "image": "dolphin.png", "frameWidth": 38, "frameHeight": 32, "anchor": [19, 16], "palette": "master",
+{ "image": "dolphin.png", "frameWidth": 76, "frameHeight": 64, "anchor": [38, 32], "palette": "master",
   "animations": { "swim": { "row": 0, "frames": 8, "fps": 10, "loop": true },
                   "leap": { "row": 1, "frames": 11, "fps": 0, "loop": false, "angles": [-60, -48, "…"] } } }
 ```
@@ -120,7 +121,12 @@ a JSON manifest:
   (dolphin, gull, splash, car + beam, roadside, bikes, props3d). 4× previews
   go to `tools/sprites/preview/`. Cars are height fields ray-cast at 32
   headings; bikes are 2D primitives rasterized at each lean angle, so every
-  frame is drawn cleanly instead of rotating pixels.
+  frame is drawn cleanly instead of rotating pixels. Sheets are drawn for the
+  640×200 internal resolution (bikes 100×100, props 96×128).
+- Sprites drawn smaller than 1:1 (the road scenes' distant props and riders)
+  use mip levels built once per palette: each frame pre-shrunk by halves with
+  a smooth filter, then filtered the rest of the way, so distant scenery
+  stays clean instead of sparkling.
 - Sheets marked `"palette": "master"` use the colors in
   `assets/sprites/master-palette.gpl` (load it in Aseprite). At runtime those
   exact colors are remapped to the active theme and day/night brightness, and

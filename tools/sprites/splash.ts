@@ -5,19 +5,19 @@
 import { Bitmap, R, writeSheet } from './lib/pixel';
 import { Rng } from '../../src/core/rng';
 
-// Sized for 320×100.
-const W = 26;
-const H = 20;
-const K = 0.62; // scale vs. the original 40×32 design
+// Sized for 640×200.
+const W = 52;
+const H = 40;
+const K = 1.24; // scale vs. the original 40×32 design
 const FRAMES = 7;
 
 export function buildSplash(outDir: string) {
   const rng = new Rng(7);
   // fixed set of droplets, each with a launch angle and speed
-  const drops = Array.from({ length: 22 }, () => ({
+  const drops = Array.from({ length: 40 }, () => ({
     a: -Math.PI / 2 + rng.range(-0.95, 0.95),
     v: rng.range(14, 30) * K,
-    size: 1,
+    size: rng.next() < 0.3 ? 2 : 1,
   }));
   const frames: Bitmap[] = [];
   for (let f = 0; f < FRAMES; f++) {
@@ -30,13 +30,13 @@ export function buildSplash(outDir: string) {
     for (const side of [-1, 1]) {
       for (let k = 0; k < crownH; k++) {
         const x = W / 2 + side * (crownW - k * 0.25);
-        b.rect(Math.round(x), base - k, 1, 1, k > crownH - 3 ? R(7) : R(5));
+        b.rect(Math.round(x) - (side < 0 ? 1 : 0), base - k, 2, 1, k > crownH - 4 ? R(7) : k % 3 === 0 ? R(6) : R(5));
       }
     }
     // center column early on
     if (t < 0.6) {
       const ch = Math.sin((t / 0.6) * Math.PI) * 18 * K;
-      for (let k = 0; k < ch; k++) b.rect(W / 2, base - k, 1, 1, k > ch - 3 ? R(7) : R(6));
+      for (let k = 0; k < ch; k++) b.rect(W / 2 - 1, base - k, 3 - (k > ch * 0.7 ? 1 : 0), 1, k > ch - 4 ? R(7) : R(6));
     }
     // droplets (ballistic)
     const tt = t * 1.1;

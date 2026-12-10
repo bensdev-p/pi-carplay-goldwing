@@ -15,7 +15,7 @@ import type { Scene, SceneContext, SceneFactory } from '../types';
 // Lengths are "design px" at the 320×100 OEL-density layout and scale with the
 // internal height, so other resolutions keep the same composition.
 const DEFAULTS = {
-  pixelScale: 4,
+  pixelScale: 2,
   fps: 15, // stepped, frame-by-frame OEL feel (every 4th vsync at 60 Hz); 30/60 for smooth motion
   horizonY: 47,
   surfaceY: 60, // near waterline; below is the underwater cutaway

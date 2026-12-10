@@ -1,10 +1,10 @@
 {
   "image": "car.png",
-  "frameWidth": 32,
-  "frameHeight": 30,
+  "frameWidth": 64,
+  "frameHeight": 60,
   "anchor": [
-    16,
-    18
+    32,
+    36
   ],
   "palette": "master",
   "animations": {

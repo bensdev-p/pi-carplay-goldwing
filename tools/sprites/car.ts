@@ -16,9 +16,11 @@ import { ACCENT, Bitmap, HOT, R, ditherLevel, writeSheet } from './lib/pixel';
 // ---- Tweakables (internal px at 320×100) -------------------------------------
 export const FORESHORTEN = 0.72; // ground y → screen y (must match the scene)
 const HEADINGS = 32;
-const FW = 32;
-const FH = 30;
-const ANCHOR: [number, number] = [16, 18];
+// Frames are drawn at 2× (640×200 internal); body dimensions stay in the original units.
+const UP = 2;
+const FW = 64;
+const FH = 60;
+const ANCHOR: [number, number] = [32, 36];
 
 interface Body {
   L: number; // length
@@ -78,10 +80,10 @@ function renderCar(b: Body, headingDeg: number, brake: boolean): Bitmap {
   const zMax = 9;
   for (let py = 0; py < FH; py++)
     for (let px = 0; px < FW; px++) {
-      const sx = px + 0.5 - ANCHOR[0];
-      const sy = py + 0.5 - ANCHOR[1];
+      const sx = (px + 0.5 - ANCHOR[0]) / UP;
+      const sy = (py + 0.5 - ANCHOR[1]) / UP;
       let col = 0;
-      for (let z = zMax; z >= 0; z -= 0.2) {
+      for (let z = zMax; z >= 0; z -= 0.1) {
         const gx = sx;
         const gy = (sy + z) / FORESHORTEN;
         const [u, v] = toCar(gx, gy);
@@ -97,20 +99,23 @@ function renderCar(b: Body, headingDeg: number, brake: boolean): Bitmap {
           if (u > hl - 0.7 && z > 1.2 && z < b.belt - 0.2 && Math.abs(v) > hw - 3.4) col = HOT;
           else if (u < -hl + 0.7 && z > 1.2 && z < b.belt - 0.2 && Math.abs(v) > hw - 3.2) col = brake ? HOT : ACCENT;
           else if (z > b.belt + 0.3) col = R(z > b.roof - 0.8 ? 3 : 2); // side windows + pillar tops
+          else if (Math.abs(z - 1.9) < 0.12) col = R(5); // side crease catching the light
+          else if (Math.abs(u - b.L * 0.02) < 0.15 && z > 1.2) col = R(1); // door shut line
           else col = z < 1.2 ? R(1) : ditherLevel(3.4 - z * 0.1, px, py);
         } else {
           switch (part) {
             case 'roof':
-              col = ditherLevel(5.6 + v / hw * 0.6, px, py);
+              col = Math.abs(v) > hw - 1.6 ? R(6) : ditherLevel(5.4 + (v / hw) * 0.6, px, py);
               break;
             case 'glass':
-              col = R(2);
+              // dark glass with a diagonal reflection streak
+              col = Math.abs(u * 0.6 + v - 1) < 0.5 ? R(4) : R(2);
               break;
             case 'wing':
               col = R(5);
               break;
             case 'hood':
-              col = ditherLevel(5.2 - (u / hl) * 0.6, px, py);
+              col = Math.abs(v) < 0.35 ? R(6) : ditherLevel(5.2 - (u / hl) * 0.6, px, py);
               break;
             default:
               col = ditherLevel(4.6, px, py);
@@ -124,8 +129,8 @@ function renderCar(b: Body, headingDeg: number, brake: boolean): Bitmap {
   const out = new Bitmap(FW, FH);
   for (let py = 0; py < FH; py++)
     for (let px = 0; px < FW; px++) {
-      const gx = px + 0.5 - ANCHOR[0] - 1;
-      const gy = (py + 0.5 - ANCHOR[1] - 1) / FORESHORTEN;
+      const gx = (px + 0.5 - ANCHOR[0]) / UP - 1;
+      const gy = ((py + 0.5 - ANCHOR[1]) / UP - 1) / FORESHORTEN;
       const [u, v] = toCar(gx, gy);
       if (Math.abs(u) < b.L / 2 + 0.5 && Math.abs(v) < b.W / 2 + 0.8) out.set(px, py, R(0));
     }
@@ -142,8 +147,8 @@ function renderBeam(headingDeg: number, w: number, h: number, ax: number, ay: nu
   const spread = 0.42; // half-angle, rad
   for (let py = 0; py < h; py++)
     for (let px = 0; px < w; px++) {
-      const gx = px + 0.5 - ax;
-      const gy = (py + 0.5 - ay) / FORESHORTEN;
+      const gx = (px + 0.5 - ax) / UP;
+      const gy = (py + 0.5 - ay) / UP / FORESHORTEN;
       const u = gx * c + gy * s - noseDist;
       const v = -gx * s + gy * c;
       if (u <= 0 || u > len) continue;
@@ -167,8 +172,8 @@ export function buildCar(outDir: string) {
     hatch: anim(HATCH, false),
     hatch_brake: anim(HATCH, true),
   });
-  const BW = 104, BH = 76;
-  return writeSheet(outDir, 'beam', BW, BH, [52, 38], {
-    beam: { frames: angles.map((a) => renderBeam(a, BW, BH, 52, 38, 10)), fps: 0, loop: false, angles },
+  const BW = 208, BH = 152;
+  return writeSheet(outDir, 'beam', BW, BH, [104, 76], {
+    beam: { frames: angles.map((a) => renderBeam(a, BW, BH, 104, 76, 10)), fps: 0, loop: false, angles },
   });
 }

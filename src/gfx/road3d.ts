@@ -9,6 +9,8 @@
  * Props (trees, signs…) and vehicles are positioned by segment and drawn far
  * to near afterwards, scaled by distance and clipped behind hill crests.
  */
+import { RGB, mixRgb, rgbToCss } from './palettes';
+
 export const SEG = 200; // world units per segment
 
 export class RoadTrack {
@@ -21,6 +23,8 @@ export class RoadTrack {
   propOffset: number[] = []; // in road half-widths (±1 = road edge)
   propSize: number[] = []; // world height
   propFlip: number[] = [];
+  /** Per-segment extra light on the road surface (0..1), e.g. pools under floodlights. */
+  light: Float32Array = new Float32Array(0);
   private bySeg: number[][] = [];
 
   get length() {
@@ -50,6 +54,7 @@ export class RoadTrack {
   finish(segments = 60) {
     if (Math.abs(this.lastY) > 1) this.add(0, segments, 0, 0, -this.lastY);
     this.bySeg = Array.from({ length: this.length }, () => []);
+    if (this.light.length !== this.length) this.light = new Float32Array(this.length);
     for (let i = 0; i < this.propSeg.length; i++) this.bySeg[this.propSeg[i]].push(i);
     return this;
   }
@@ -60,6 +65,15 @@ export class RoadTrack {
     this.propOffset.push(offset);
     this.propSize.push(size);
     this.propFlip.push(flip ? 1 : 0);
+  }
+
+  /** Add a pool of light centred on `seg`, fading over `radius` segments. */
+  lightPool(seg: number, radius: number, strength = 1) {
+    const n = this.length;
+    for (let d = -radius; d <= radius; d++) {
+      const i = (((seg + d) % n) + n) % n;
+      this.light[i] = Math.min(1, this.light[i] + strength * (1 - Math.abs(d) / (radius + 1)) ** 1.5);
+    }
   }
 
   propsAt(seg: number): number[] {
@@ -87,11 +101,38 @@ export class RoadTrack {
 const EMPTY: number[] = [];
 
 export interface RoadColors {
-  grass: [string, string];
-  road: [string, string];
-  rumble: [string, string];
-  lane: string;
-  edge: string;
+  grass: [RGB, RGB];
+  road: [RGB, RGB];
+  rumble: [RGB, RGB];
+  lane: RGB;
+  edge: RGB;
+  /** Colour everything fades to toward the horizon (usually the sky at the horizon). */
+  fog: RGB;
+  /** Fraction of the draw distance where fog starts. */
+  fogStart: number;
+  /** Colour the surface is pushed toward by track.light (floodlight pools). */
+  lit: RGB;
+}
+
+const FOG_STEPS = 10;
+const LIGHT_STEPS = 4;
+/** Pre-mixed CSS strings for one colour: [fog step][light step]. Built once per palette. */
+type Tints = string[];
+function tints(c: RGB, fog: RGB, lit: RGB): Tints {
+  const out: string[] = [];
+  for (let f = 0; f < FOG_STEPS; f++)
+    for (let l = 0; l < LIGHT_STEPS; l++) {
+      const lc = mixRgb(c, lit, (l / (LIGHT_STEPS - 1)) * 0.45);
+      out.push(rgbToCss(mixRgb(lc, fog, (f / (FOG_STEPS - 1)) ** 1.3 * 0.92)));
+    }
+  return out;
+}
+interface ColorTables {
+  grass: [Tints, Tints];
+  road: [Tints, Tints];
+  rumble: [Tints, Tints];
+  lane: Tints;
+  edge: Tints;
 }
 
 export interface RoadStyle {
@@ -127,15 +168,34 @@ export class RoadRenderer {
   count = 0;
   /** Highest screen row reached by the road (the visible horizon after hills). */
   topY = 0;
+  private tables!: ColorTables;
+  private fogStart = 0.4;
 
   constructor(
     readonly W: number,
     readonly H: number,
     public style: RoadStyle,
-    public colors: RoadColors,
+    colors: RoadColors,
   ) {
+    this.setColors(colors);
     this.horizon = Math.round(H * 0.4);
     for (let i = 0; i < 400; i++) this.proj.push({ seg: 0, x1: 0, y1: 0, s1: 0, x2: 0, y2: 0, s2: 0, clip: 0 });
+  }
+
+  set colors(c: RoadColors) {
+    this.setColors(c);
+  }
+
+  setColors(c: RoadColors) {
+    const t = (x: RGB) => tints(x, c.fog, c.lit);
+    this.tables = {
+      grass: [t(c.grass[0]), t(c.grass[1])],
+      road: [t(c.road[0]), t(c.road[1])],
+      rumble: [t(c.rumble[0]), t(c.rumble[1])],
+      lane: t(c.lane),
+      edge: t(c.edge),
+    };
+    this.fogStart = c.fogStart;
   }
 
   /**
@@ -143,7 +203,9 @@ export class RoadRenderer {
    * half-widths). Returns nothing; fills `proj[0..count)` near → far.
    */
   render(g: CanvasRenderingContext2D, track: RoadTrack, camZ: number, camX: number) {
-    const { W, H, style, colors } = this;
+    const { W, H, style } = this;
+    const fog0 = this.drawDistance * this.fogStart;
+    const fogSpan = Math.max(1, this.drawDistance - fog0);
     const n = track.length;
     const half = W / 2;
     const base = Math.floor(camZ / SEG);
@@ -181,21 +243,29 @@ export class RoadRenderer {
       if (z1 <= 0 && z2 <= 0) continue;
       if (Y2 >= maxY || Y2 >= Y1) continue; // hidden behind a nearer crest / facing away
       const band = Math.floor(seg / style.bandLen) & 1;
-      this.fillSegment(g, X1, Y1, s1 * this.roadWidth * half, X2, Y2, s2 * this.roadWidth * half, maxY, band, colors);
+      const fog = i <= fog0 ? 0 : Math.min(FOG_STEPS - 1, Math.round(((i - fog0) / fogSpan) * (FOG_STEPS - 1)));
+      const tint = fog * LIGHT_STEPS + Math.round(track.light[seg] * (LIGHT_STEPS - 1));
+      this.fillSegment(g, X1, Y1, s1 * this.roadWidth * half, X2, Y2, s2 * this.roadWidth * half, maxY, band, tint);
       maxY = Y2;
       this.topY = Math.min(this.topY, Y2);
     }
   }
 
-  private fillSegment(g: CanvasRenderingContext2D, x1: number, y1: number, w1: number, x2: number, y2: number, w2: number, maxY: number, band: number, c: RoadColors) {
+  private fillSegment(g: CanvasRenderingContext2D, x1: number, y1: number, w1: number, x2: number, y2: number, w2: number, maxY: number, band: number, tint: number) {
     const { W, style } = this;
     const top = Math.max(0, Math.ceil(y2));
     const bot = Math.min(maxY, Math.ceil(y1));
     if (bot <= top) return;
-    const grass = c.grass[band];
-    const road = c.road[band];
-    const rumble = c.rumble[band];
+    const c = this.tables;
+    const grass = c.grass[band][tint];
+    const road = c.road[band][tint];
+    const rumble = c.rumble[band][tint];
+    const edge = c.edge[tint];
+    const laneC = c.lane[tint];
     const lanes = style.lanes;
+    // grass for the whole span in one rect; the road is drawn over it row by row
+    g.fillStyle = grass;
+    g.fillRect(0, top, W, bot - top);
     for (let row = top; row < bot; row++) {
       const t = (row + 0.5 - y2) / (y1 - y2);
       const xc = x2 + (x1 - x2) * t;
@@ -203,20 +273,19 @@ export class RoadRenderer {
       const rw = w * style.rumbleWidth;
       const l = Math.round(xc - w);
       const r = Math.round(xc + w);
-      g.fillStyle = grass;
-      g.fillRect(0, row, W, 1);
       g.fillStyle = rumble;
       g.fillRect(Math.round(xc - w - rw), row, l - Math.round(xc - w - rw), 1);
       g.fillRect(r, row, Math.round(xc + w + rw) - r, 1);
       g.fillStyle = road;
       g.fillRect(l, row, r - l, 1);
       const lw = Math.max(1, Math.round(w * 0.025));
+      if (w < 5) continue; // too far for lines to read
       if (style.edgeLines) {
-        g.fillStyle = c.edge;
+        g.fillStyle = edge;
         g.fillRect(l + lw, row, lw, 1);
         g.fillRect(r - 2 * lw, row, lw, 1);
       }
-      g.fillStyle = c.lane;
+      g.fillStyle = laneC;
       if (style.center === 'double') {
         g.fillRect(Math.round(xc - lw * 1.5), row, lw, 1);
         g.fillRect(Math.round(xc + lw * 0.5), row, lw, 1);

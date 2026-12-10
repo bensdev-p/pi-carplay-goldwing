@@ -1,16 +1,16 @@
 {
   "image": "props3d.png",
-  "frameWidth": 48,
-  "frameHeight": 64,
+  "frameWidth": 96,
+  "frameHeight": 128,
   "anchor": [
-    24,
-    63
+    48,
+    127
   ],
   "palette": "master",
   "animations": {
     "prop": {
       "row": 0,
-      "frames": 10,
+      "frames": 18,
       "fps": 0,
       "loop": false
     }
@@ -25,6 +25,14 @@
     "stand",
     "billboard",
     "palm",
-    "barrier"
+    "barrier",
+    "crowd",
+    "crowd2",
+    "flag",
+    "flag2",
+    "bush",
+    "fence",
+    "stand2",
+    "lampOff"
   ]
 }

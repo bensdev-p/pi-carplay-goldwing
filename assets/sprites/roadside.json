@@ -1,10 +1,10 @@
 {
   "image": "roadside.png",
-  "frameWidth": 22,
-  "frameHeight": 30,
+  "frameWidth": 44,
+  "frameHeight": 60,
   "anchor": [
-    11,
-    27
+    22,
+    55
   ],
   "palette": "master",
   "animations": {

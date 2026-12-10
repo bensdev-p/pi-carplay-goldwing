@@ -21,7 +21,7 @@ type Layer = ReturnType<typeof makeLayer>;
  * plus the skid layer, then ~20 sprites and the smoke.
  * ========================================================================= */
 const DEFAULTS = {
-  pixelScale: 4,
+  pixelScale: 2,
   fps: 30,
   /** Ground y is squashed by this on screen (high 3/4 view). Matches the car sprites. */
   foreshorten: 0.72,
@@ -294,6 +294,14 @@ class DriftScene implements Scene {
       h = Math.imul(h ^ (h >>> 13), 1274126177);
       return ((h ^ (h >>> 16)) & 1023) / 1023;
     };
+    // smooth value noise (bilinear between hashed lattice points), for clumpy grass
+    const vnoise = (x: number, y: number) => {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      const tx = x - xi, ty = y - yi;
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const a = noise(xi, yi), b = noise(xi + 1, yi), c = noise(xi, yi + 1), e = noise(xi + 1, yi + 1);
+      return a + (b - a) * sx + (c - a) * sy + (a - b - c + e) * sx * sy;
+    };
     const lampLight = (x: number, y: number) => {
       let L = 0;
       const gy = y / FS;
@@ -314,7 +322,10 @@ class DriftScene implements Scene {
         let lvl: number;
         const light = lampLight(x, y);
         if (d < hw - 1.6 * k) {
-          lvl = 0.55 + noise(x, y) * 0.4 + light * 1.1; // asphalt
+          lvl = 0.55 + noise(x, y) * 0.22 + vnoise(x / (5 * k), y / (5 * k)) * 0.22 + light * 1.1; // asphalt
+          // rubbered-in racing line: darker band near the inside of corners
+          const inside = Math.abs(this.curv[i] / k) > 0.004 ? 1 : 0;
+          if (inside && d < hw * 0.55 && d > hw * 0.15) lvl -= 0.18;
           if (d < 0.55 * k && Math.floor(s / dashLen) % 2 === 0) lvl = 4.2;
         } else if (d < hw - 0.5 * k) {
           lvl = 5; // edge line
@@ -324,8 +335,8 @@ class DriftScene implements Scene {
           lvl = 0.9 + noise(x, y) * 0.5 + light * 0.6; // gravel shoulder
         } else {
           // grass: clumpy noise
-          const c = noise(x >> 2, y >> 2) * 0.6 + noise(x, y) * 0.4;
-          lvl = 0.02 + c * 0.62 + light * 0.6;
+          const c = vnoise(x / (9 * k), y / (7 * k)) * 0.55 + vnoise(x / (2.5 * k), y / (2 * k)) * 0.3 + noise(x, y) * 0.15;
+          lvl = c * 0.75 - 0.05 + light * 0.6;
         }
         const lo = Math.max(0, Math.min(7, Math.floor(lvl)));
         const t = lvl - Math.floor(lvl);
@@ -370,7 +381,8 @@ class DriftScene implements Scene {
     }
 
     if (this.o.hud) {
-      this.hud = new DotPanel(Math.ceil(this.W / 2), 7, 1, 1, false);
+      const p = Math.max(1, Math.round(this.k));
+      this.hud = new DotPanel(Math.ceil(this.W / 2 / p), 7, p, p, false);
       this.hud.setPalette(pal, false, true);
     }
     this.lastScore = -1;
@@ -601,7 +613,7 @@ class DriftScene implements Scene {
       const ang = Math.round((Math.abs(this.cars[0].slip) * 180) / Math.PI);
       const at = ANGLE_TEXT[Math.min(90, ang)];
       hud.text(at, measure(this.scoreText) + 8, 0, ang > 30 ? 7 : 4);
-      hud.render(g, 3, H - 9);
+      hud.render(g, 3 * this.k, H - 9 * this.k);
     }
   }
 

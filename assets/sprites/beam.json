@@ -1,10 +1,10 @@
 {
   "image": "beam.png",
-  "frameWidth": 104,
-  "frameHeight": 76,
+  "frameWidth": 208,
+  "frameHeight": 152,
   "anchor": [
-    52,
-    38
+    104,
+    76
   ],
   "palette": "master",
   "animations": {

@@ -42,9 +42,24 @@ const MASTER_INDEX = (() => {
 
 type Img = CanvasImageSource & { width: number; height: number };
 
+/**
+ * One mip level of a variant: every frame downscaled by 2^level with a smooth
+ * filter, each in its own cell with a 1 px transparent border so filtered
+ * draws never bleed into the neighbouring frame.
+ */
+interface Mip {
+  img: Img;
+  fw: number;
+  fh: number;
+  cw: number; // cell size incl. border
+  ch: number;
+}
+
 export class SpriteSheet {
   private src: Uint8ClampedArray | null = null;
   private variants = new Map<string, Img>();
+  private mips = new Map<string, Mip[]>();
+  private mipLevels = 0;
   private preparedVersion = -1;
 
   constructor(
@@ -69,9 +84,10 @@ export class SpriteSheet {
    * Build recolored variants for a palette. Runs getImageData once per sheet
    * and one putImageData per variant: only at init / palette change.
    */
-  prepare(palette: Palette, variants: VariantSpec[] = [{ name: 'base' }]) {
-    if (this.preparedVersion === palette.version && variants.every((v) => this.variants.has(v.name))) return;
+  prepare(palette: Palette, variants: VariantSpec[] = [{ name: 'base' }], mipLevels = 0) {
+    if (this.preparedVersion === palette.version && this.mipLevels >= mipLevels && variants.every((v) => this.variants.has(v.name))) return;
     this.preparedVersion = palette.version;
+    this.mipLevels = mipLevels;
     const w = this.image.width;
     const h = this.image.height;
     if (!this.src) {
@@ -112,7 +128,33 @@ export class SpriteSheet {
       }
       layer.ctx.putImageData(out, 0, 0);
       this.variants.set(v.name, layer.canvas as Img);
+      if (mipLevels > 0) this.mips.set(v.name, this.buildMips(layer.canvas as Img, mipLevels));
     }
+  }
+
+  /** Level 0 = full size (padded copy for filtered draws), then halves. Built once per palette. */
+  private buildMips(src: Img, levels: number): Mip[] {
+    const { frameWidth: fw, frameHeight: fh } = this.manifest;
+    const cols = Math.round(src.width / fw);
+    const rows = Math.round(src.height / fh);
+    const out: Mip[] = [];
+    let prev: { img: Img; fw: number; fh: number; cw: number; ch: number; pad: number } = { img: src, fw, fh, cw: fw, ch: fh, pad: 0 };
+    for (let L = 0; L <= levels; L++) {
+      const w = Math.max(1, Math.round(fw / 2 ** L));
+      const h = Math.max(1, Math.round(fh / 2 ** L));
+      const cw = w + 2, ch = h + 2;
+      const layer = makeLayer(cols * cw, rows * ch);
+      const g = layer.ctx;
+      g.imageSmoothingEnabled = L > 0;
+      g.imageSmoothingQuality = 'high';
+      for (let r = 0; r < rows; r++)
+        for (let c = 0; c < cols; c++)
+          g.drawImage(prev.img, c * prev.cw + prev.pad, r * prev.ch + prev.pad, prev.fw, prev.fh, c * cw + 1, r * ch + 1, w, h);
+      const m = { img: layer.canvas as Img, fw: w, fh: h, cw, ch };
+      out.push(m);
+      prev = { ...m, pad: 1 };
+    }
+    return out;
   }
 
   private img(variant: string): Img {
@@ -183,6 +225,25 @@ export class SpriteSheet {
       sh = Math.max(1, Math.round((h / dh) * fh));
     }
     const f = Math.min(anim.frames - 1, Math.max(0, frame | 0));
+    const mips = scale < 0.98 ? this.mips.get(variant) ?? this.mips.get('base') : undefined;
+    if (mips) {
+      // pick the level that is just larger than the target, filter the rest of the way down
+      const L = Math.min(mips.length - 1, Math.max(0, Math.floor(Math.log2(1 / scale))));
+      const m = mips[L];
+      const sx = f * m.cw + 1, sy = anim.row * m.ch + 1;
+      const shL = Math.max(0.5, (h / dh) * m.fh);
+      g.imageSmoothingEnabled = true;
+      if (!flipX) g.drawImage(m.img, sx, sy, m.fw, shL, dx, dy, dw, h);
+      else {
+        g.save();
+        g.translate(x, 0);
+        g.scale(-1, 1);
+        g.drawImage(m.img, sx, sy, m.fw, shL, -anchor[0] * scale, dy, dw, h);
+        g.restore();
+      }
+      g.imageSmoothingEnabled = false;
+      return;
+    }
     const img = this.img(variant);
     if (!flipX) {
       g.drawImage(img, f * fw, anim.row * fh, fw, sh, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(h));

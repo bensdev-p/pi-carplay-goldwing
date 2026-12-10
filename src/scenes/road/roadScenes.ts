@@ -24,7 +24,7 @@ function trees(t: RoadTrack, r: Rng, kinds: number[], density: number, near = 1.
     for (const side of [-1, 1]) {
       if (r.next() > density) continue;
       const off = side * (near + r.next() * (far - near));
-      t.prop(i, kinds[Math.floor(r.next() * kinds.length)], off, 900 + r.next() * 900, r.next() < 0.5);
+      t.prop(i, kinds[Math.floor(r.next() * kinds.length)], off, 700 + r.next() * 650, r.next() < 0.5);
     }
   }
 }
@@ -43,7 +43,11 @@ const touring: RoadSceneConfig = {
   rivals: 2, // riding buddies up the road
   rivalPace: [0.995, 1.005],
   sky: 'sunset',
-  mountains: { height: 0.3, roughness: 1, layers: 2 },
+  autoNight: true, // moonlit ride with the headlight on when the display is in night mode
+  mountains: { height: 0.22, roughness: 1, layers: 2 },
+  treeline: true,
+  clouds: 9,
+  birds: 5,
   kerbs: false,
   hud: 'touring',
   mphPerUnit: 0.0145,
@@ -56,7 +60,10 @@ const touring: RoadSceneConfig = {
       if (r.next() < 0.6) t.add(4, r.int(15, 45), 4, 0, (r.next() - 0.5) * 1200);
     }
     t.finish();
-    trees(t, r, [PROP.pine, PROP.pine, PROP.oak], 0.32, 1.8, 6);
+    trees(t, r, [PROP.pine, PROP.pine, PROP.oak], 0.24, 1.9, 6);
+    // undergrowth and the odd pasture fence
+    for (let i = 3; i < t.length; i += 4) if (r.next() < 0.5) t.prop(i, PROP.bush, (r.next() < 0.5 ? -1 : 1) * r.range(1.45, 2.4), 420, r.next() < 0.5);
+    for (let i = 0; i < t.length; i += 90) for (let k = 0; k < 14; k++) t.prop(i + k, PROP.fence, -1.6, 360);
     for (let i = 0; i < t.length; i += 10) t.prop(i, PROP.post, 1.18, 260);
     for (let i = 5; i < t.length; i += 10) t.prop(i, PROP.post, -1.18, 260);
     for (let i = 0; i < t.length; i += 23) if (r.next() < 0.5) t.prop(i, PROP.rock, (r.next() < 0.5 ? -1 : 1) * r.range(1.6, 2.6), 380);
@@ -72,14 +79,16 @@ const bagger: RoadSceneConfig = {
   fps: 30,
   speed: [4600, 6600],
   cornerBrake: 0.03,
-  leanGain: 0.00055,
+  leanGain: 0.0007,
   style: { lanes: 1, center: 'none', edgeLines: true, rumbleWidth: 0.14, bandLen: 2 },
   line: 'racing',
   rivals: 7,
-  rivalPace: [0.95, 1.06],
+  rivalPace: [0.9, 1.04],
   sky: 'dusk',
   mountains: { height: 0.16, roughness: 0.6, layers: 2 },
+  clouds: 6,
   kerbs: true,
+  sparks: 'boards', // floorboards scrape at full lean
   hud: 'race',
   mphPerUnit: 0.019,
   build(t, r) {
@@ -101,6 +110,9 @@ const bagger: RoadSceneConfig = {
       t.prop(i, PROP.barrier, 1.32, 300);
     }
     for (let i = 70; i < t.length; i += 27) t.prop(i, PROP.billboard, (i / 27) % 2 ? 2.1 : -2.1, 1100);
+    // fans along the fences at the corners, marshal posts with flags
+    for (let i = 60; i < t.length; i++) if (Math.abs(t.curve[i]) > 7 && i % 2 === 0) t.prop(i, PROP.crowd, t.curve[i] > 0 ? -1.75 : 1.75, 520);
+    for (let i = 80; i < t.length; i += 45) t.prop(i, PROP.flag, i % 2 ? 1.6 : -1.6, 640, i % 2 === 1);
     trees(t, r, [PROP.oak, PROP.pine], 0.12, 2.8, 6);
     chevrons(t, 8, 8);
   },
@@ -114,14 +126,15 @@ const gp: RoadSceneConfig = {
   fps: 30,
   speed: [6200, 9400],
   cornerBrake: 0.025,
-  leanGain: 0.00052,
+  leanGain: 0.00068,
   style: { lanes: 1, center: 'none', edgeLines: true, rumbleWidth: 0.16, bandLen: 2 },
   line: 'racing',
   rivals: 9,
-  rivalPace: [0.94, 1.07],
+  rivalPace: [0.9, 1.05],
   sky: 'night',
   mountains: { height: 0.12, roughness: 0.4, layers: 1 },
   kerbs: true,
+  sparks: 'knee', // knee sliders and pegs touching down
   hud: 'race',
   mphPerUnit: 0.0205,
   build(t, r) {
@@ -142,6 +155,8 @@ const gp: RoadSceneConfig = {
     for (let i = 0; i < t.length; i += 12) {
       t.prop(i, PROP.lamp, -1.55, 1150);
       t.prop(i + 6, PROP.lamp, 1.55, 1150, true);
+      t.lightPool(i, 3, 0.8);
+      t.lightPool(i + 6, 3, 0.8);
     }
     for (let i = 6; i < 64; i += 2) {
       t.prop(i, PROP.stand, -2.2, 1000);
@@ -152,6 +167,8 @@ const gp: RoadSceneConfig = {
       t.prop(i, PROP.barrier, 1.35, 300);
     }
     trees(t, r, [PROP.palm, PROP.palm, PROP.oak], 0.1, 2.6, 6);
+    for (let i = 66; i < t.length; i++) if (Math.abs(t.curve[i]) > 11 && i % 2 === 0) t.prop(i, PROP.crowd, t.curve[i] > 0 ? -1.8 : 1.8, 520);
+    for (let i = 90; i < t.length; i += 50) t.prop(i, PROP.flag, i % 2 ? 1.62 : -1.62, 640, i % 2 === 1);
     chevrons(t, 9, 7);
   },
 };

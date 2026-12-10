@@ -5,17 +5,20 @@
  */
 import { Bitmap, HOT, R, ditherLevel, writeSheet } from './lib/pixel';
 
-const W = 22;
-const H = 30;
-const ANCHOR: [number, number] = [11, 27];
+// 2× the original 22×30 design, for the 640×200 internal resolution.
+const W = 44;
+const H = 60;
+const ANCHOR: [number, number] = [22, 55];
 
-function roundTree(r: number, seed: number): Bitmap {
+function roundTree(r0: number, seed: number): Bitmap {
   const b = new Bitmap(W, H);
-  const cx = 11, base = 27;
+  const r = r0 * 2;
+  const cx = 22, base = 55;
   // shadow ellipse
-  b.ellipse(cx + 2, base, r * 0.9, r * 0.35, R(0));
+  b.ellipse(cx + 4, base, r * 0.9, r * 0.35, R(0));
   // trunk
-  b.rect(cx - 1, base - 6, 2, 6, R(2));
+  b.rect(cx - 2, base - 12, 4, 12, R(2));
+  b.rect(cx - 2, base - 12, 1, 12, R(3));
   // canopy: a few overlapping blobs, lit from upper-left
   const cy = base - 6 - r * 0.9;
   const blobs = [
@@ -26,26 +29,29 @@ function roundTree(r: number, seed: number): Bitmap {
   ];
   for (const [dx, dy, rr] of blobs)
     b.ellipse(cx + dx, cy + dy, rr, rr * 0.85, (x, y, u, v) => {
-      const light = 3.4 - u * 1.1 - v * 1.3 + (((x * 7 + y * 13 + seed) % 5) - 2) * 0.12;
+      const n = ((x * 7 + y * 13 + seed * 5) % 11) / 11;
+      const light = 3.4 - u * 1.1 - v * 1.3 + (n < 0.12 ? 0.9 : n > 0.9 ? -0.7 : 0);
       return ditherLevel(Math.max(1, Math.min(5.4, light)), x, y);
     });
   b.outline(R(0));
   return b;
 }
 
-function pineTree(h: number): Bitmap {
+function pineTree(h0: number): Bitmap {
   const b = new Bitmap(W, H);
-  const cx = 11, base = 27;
-  b.ellipse(cx + 2, base, 5, 2, R(0));
-  b.rect(cx, base - 3, 1, 3, R(2));
+  const h = h0 * 2;
+  const cx = 22, base = 55;
+  b.ellipse(cx + 4, base, 10, 4, R(0));
+  b.rect(cx - 1, base - 6, 3, 6, R(2));
   for (let tier = 0; tier < 3; tier++) {
-    const ty = base - 3 - tier * (h / 3.4);
-    const hw = 7 - tier * 1.8;
+    const ty = base - 6 - tier * (h / 3.4);
+    const hw = 14 - tier * 3.6;
     for (let y = 0; y < h / 2.2; y++) {
       const w = hw * (y / (h / 2.2));
       for (let x = -Math.round(w); x <= Math.round(w); x++) {
-        const lv = 2.2 + (x < 0 ? 1.4 : 0.4) + (1 - y / (h / 2.2)) * 0.6;
-        b.set(cx + x, ty - h / 2.2 + y, ditherLevel(lv, cx + x, y));
+        if (Math.abs(x) > w - 2 && (x * 5 + y) % 3 === 0) continue; // ragged edge
+        const lv = 2.2 + (x < 0 ? 1.4 * Math.min(1, -x / 4) : 0.2) + (1 - y / (h / 2.2)) * 0.6;
+        b.set(cx + x, ty - h / 2.2 + y, ditherLevel(lv, cx + x, Math.round(ty + y)));
       }
     }
   }
@@ -55,23 +61,23 @@ function pineTree(h: number): Bitmap {
 
 function lamp(): Bitmap {
   const b = new Bitmap(W, H);
-  const x = 9, base = 27;
-  b.rect(x - 1, base - 1, 3, 1, R(2));
-  b.rect(x, base - 22, 1, 21, R(3));
-  b.rect(x + 1, base - 22, 4, 1, R(3));
-  b.rect(x + 3, base - 21, 3, 1, R(5));
-  b.set(x + 4, base - 20, HOT);
-  b.set(x + 3, base - 20, R(7));
+  const x = 18, base = 55;
+  b.rect(x - 3, base - 2, 7, 2, R(2));
+  b.rect(x - 1, base - 44, 3, 42, R(3));
+  b.rect(x - 1, base - 44, 1, 42, R(5));
+  b.rect(x + 1, base - 44, 9, 2, R(3));
+  b.rect(x + 6, base - 42, 7, 2, R(5));
+  b.rect(x + 7, base - 40, 5, 2, HOT);
+  b.rect(x + 6, base - 40, 1, 2, R(7));
   return b;
 }
 
 function tireStack(): Bitmap {
   const b = new Bitmap(W, H);
-  const cx = 11, base = 27;
-  for (let i = 0; i < 3; i++) {
-    const y = base - 2 - i * 2;
-    b.ellipse(cx, y, 3.5, 1.6, i === 2 ? R(3) : R(1));
-    if (i === 2) b.set(cx, y, R(0));
+  const cx = 22, base = 55;
+  for (let i = 0; i < 4; i++) {
+    const y = base - 3 - i * 3.6;
+    b.ellipse(cx, y, 7, 3.2, (_x, _y, u, v) => (i === 3 && u * u + v * v < 0.3 ? R(0) : v < -0.3 ? R(i === 3 ? 4 : 3) : R(1)));
   }
   b.outline(R(0));
   return b;

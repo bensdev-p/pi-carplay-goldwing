@@ -9,11 +9,11 @@
 import { Bitmap, R, ditherLevel, frameTransform, inPoly, writeSheet } from './lib/pixel';
 
 // ---- Tweakables --------------------------------------------------------------
-// Sized for the 320×100 OEL-density internal resolution.
-const FRAME_W = 38;
-const FRAME_H = 32;
+// Sized for the 640×200 internal resolution (2× the original 320×100 design).
+const FRAME_W = 76;
+const FRAME_H = 64;
 const MODEL_LEN = 34; // model units (shape tables below)
-const LEN = 23; // drawn body length in px
+const LEN = 46; // drawn body length in px
 const SCALE = LEN / MODEL_LEN;
 const SWIM_FRAMES = 8;
 const TAIL_AMP = 3.4; // model units of tail travel
@@ -78,11 +78,12 @@ function dolphinShader(bend: number, arch = 0) {
     if (s >= 0 && s <= 1) {
       const t = top(s), b = bot(s);
       if (ly >= t && ly <= b) {
-        if (Math.abs(lx - eye[0]) < 0.8 && Math.abs(ly - eye[1]) < 0.8) return COLORS.eye;
+        if (Math.abs(lx - eye[0]) < 0.7 && Math.abs(ly - eye[1]) < 0.7) return lx > eye[0] + 0.2 && ly < eye[1] ? R(7) : COLORS.eye;
         // mouth line from the beak tip back under the eye
         if (s > 0.86 && s < 0.99 && Math.abs(ly - (center(s) + 0.7)) < 0.5) return COLORS.eye;
         const v = (ly - t) / (b - t);
-        if (v < 0.12 && s > 0.15 && s < 0.86) return COLORS.rim;
+        if (v < 0.08 && s > 0.15 && s < 0.86) return COLORS.rim;
+        if (v < 0.16 && s > 0.3 && s < 0.8) return R(5);
         // the light belly patch sweeps up toward the head, like a real dolphin's
         const vv = Math.min(1, v + 0.25 * Math.max(0, s - 0.6));
         return ditherLevel(BACK_LEVEL + (BELLY_LEVEL - BACK_LEVEL) * vv * vv, px, py);
