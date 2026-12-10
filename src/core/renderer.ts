@@ -138,9 +138,12 @@ export class Renderer {
       this.stage.style.transform = '';
       return;
     }
-    const k = Math.min(1, window.innerWidth / this.displayW, window.innerHeight / this.displayH);
-    const x = Math.max(0, (window.innerWidth - this.displayW * k) / 2);
-    const y = Math.max(0, (window.innerHeight - this.displayH * k) / 2);
+    const host = this.stage.parentElement;
+    const aw = host?.clientWidth || window.innerWidth;
+    const ah = host?.clientHeight || window.innerHeight;
+    const k = Math.min(1, aw / this.displayW, ah / this.displayH);
+    const x = Math.max(0, (aw - this.displayW * k) / 2);
+    const y = Math.max(0, (ah - this.displayH * k) / 2);
     this.stage.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
   }
 

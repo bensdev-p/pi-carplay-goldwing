@@ -275,6 +275,11 @@ export class IdleDisplay {
     }
   }
 
+  /** Re-resolve colors after a theme change from outside (settings, preview bar). */
+  refreshPalette() {
+    this.applyPalette();
+  }
+
   private applyPalette() {
     this.ctx.palette = this.theme.palette;
     if (!this.scene) return;

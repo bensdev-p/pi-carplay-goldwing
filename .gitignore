@@ -5,3 +5,4 @@ config/config.json
 .DS_Store
 tools/bench/out/
 tools/sprites/preview/
+docs/previews/

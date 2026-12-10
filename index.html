@@ -3,15 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Idle Display</title>
+    <title>Idle display preview</title>
+    <meta name="claude:search" content="A retro car-stereo idle display preview: a wide, chunky-pixel aqua screen showing a segmented spectrum analyzer and a dolphin demo scene in the style of early-2000s organic-EL head units. Buttons step through scenes, toggle night mode, themes, panel effects and a performance overlay." />
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
       body.dev { cursor: default; background: #111; }
       #app { position: absolute; inset: 0; }
+      body.dev #app { bottom: 64px; }
+      #bar { display: none; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; align-items: center; gap: 8px;
+             padding: 0 12px; background: #0b0f10; border-top: 1px solid #1d2a2c; overflow-x: auto;
+             font: 15px/1.2 system-ui, sans-serif; color: #bfeff0; }
+      body.dev #bar { display: flex; }
+      #bar button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #2a4c50;
+                    background: #10282b; color: #dffcfc; font: inherit; cursor: pointer; }
+      #bar button:focus-visible { outline: 2px solid #00ffff; outline-offset: 2px; }
+      #bar .name { flex: none; padding: 0 6px; font-weight: 600; white-space: nowrap; }
     </style>
   </head>
   <body>
     <div id="app"></div>
+    <nav id="bar" aria-label="Preview controls">
+      <button data-a="prev" aria-label="Previous scene">◀</button>
+      <span class="name" id="sceneName">…</span>
+      <button data-a="next" aria-label="Next scene">▶</button>
+      <button data-a="toggleDim">Day / night</button>
+      <button data-x="palette">Theme</button>
+      <button data-x="fx">Panel fx</button>
+      <button data-a="debug">Perf overlay</button>
+    </nav>
     <script>
       // Show the cursor and a grey surround on the desktop; the kiosk passes ?kiosk.
       if (!location.search.includes('kiosk')) document.body.classList.add('dev');

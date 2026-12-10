@@ -1,5 +1,7 @@
 import { IdleDisplay } from './app';
 import { WebAudioSource } from './audio/WebAudioSource';
+import { THEMES } from './gfx/palettes';
+import type { Action } from './input/InputManager';
 
 /**
  * Standalone entry (dev browser + Pi kiosk).
@@ -12,6 +14,7 @@ async function boot() {
   const display = await IdleDisplay.create(host, { url, fitToWindow: true });
   display.start();
   (window as unknown as { idle: IdleDisplay }).idle = display;
+  wireDevBar(display);
 
   // Dev: drop an audio file anywhere to analyze it with real FFT data.
   window.addEventListener('dragover', (e) => e.preventDefault());
@@ -57,4 +60,34 @@ function drawBenchTable(canvas: HTMLCanvasElement, rows: Awaited<ReturnType<Idle
     g.fillStyle = i === 0 ? '#ffffff' : bad ? '#ff5b5b' : '#7dffb0';
     g.fillText(l, 12, 10 + i * fontPx * 1.2);
   });
+}
+
+/** Desktop / preview control bar (hidden in ?kiosk). Mirrors the hardware keys for touch screens. */
+function wireDevBar(display: IdleDisplay) {
+  const bar = document.getElementById('bar');
+  if (!bar) return;
+  const name = document.getElementById('sceneName')!;
+  const palettes = Object.keys(THEMES);
+  let fxOn = true;
+  const savedFx = { ...display.store.config.display.fx };
+  bar.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b) return;
+    if (b.dataset.a) display.action(b.dataset.a as Action);
+    if (b.dataset.x === 'palette') {
+      display.store.update((c) => {
+        c.theme.palette = palettes[(palettes.indexOf(c.theme.palette) + 1) % palettes.length];
+      });
+      display.theme.refresh(true);
+      display.refreshPalette();
+    }
+    if (b.dataset.x === 'fx') {
+      fxOn = !fxOn;
+      display.renderer.applyFx(fxOn ? savedFx : { glow: 0, pixelGrid: 0, vignette: 0 });
+    }
+  });
+  setInterval(() => {
+    const id = display.currentSceneId;
+    name.textContent = `${id} · ${display.store.config.theme.palette} · ${display.theme.mode}`;
+  }, 250);
 }
