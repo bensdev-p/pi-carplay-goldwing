@@ -14,6 +14,26 @@ no original clips, artwork or brand marks are used or traced.
 
 TypeScript + Vite + Canvas 2D. Runs full-screen in Chromium kiosk mode, and is
 built to drop into the Electron CarPlay app later (`src/embed.ts`).
+**Deploying to the Pi:** see [docs/DEPLOY_PI.md](docs/DEPLOY_PI.md).
+
+## Scenes
+
+| id | scene | fps | notes |
+|---|---|---|---|
+| `boot` | Boot sequence | 30 | plays once at power-on: lamp test, typed self-check (real panel size, audio source, time zone), READY |
+| `spectrum` | Spectrum analyzer | 60 | segmented bars, ghost segments, peak hold; `o.style=mirror` |
+| `clock` | VFD clock | 30 | seven-segment digits, AM/PM, date, seconds bar, dimmer + next sunrise/sunset annunciators |
+| `marquee` | Dot-matrix marquee | 30 | now-playing title (wipe-in, scroll), artist (typewriter), progress, beat light, level meter |
+| `dolphins` | Dolphins | 15 | stepped frame-by-frame OEL-style ocean scene |
+| `drift` | Night drift | 30 | two cars drifting in tandem on a mountain-pass loop, high 3/4 view; smoke, skid marks, beams, score |
+| `baggers` | Bagger race | 30 | pseudo-3D circuit at dusk, chase cam, 8 riders, position readout |
+| `gp` | Grand Prix night | 30 | floodlit night circuit, GP bikes with knee-out lean, 10 riders |
+| `touring` | Touring ride | 30 | the hero scene: a mid-80s full-dress tourer (Aspencade-inspired, rider only) on a sunset mountain highway with two riding buddies |
+
+Attract mode moves through the playlist (`scenes.order`) every
+`attract.intervalSec` seconds with a wipe, segment dissolve or scanline
+transition. Scenes that ask for it get the dot-matrix **now-playing strip**
+along the top (`nowPlaying.strip`).
 
 ## Quick start
 
@@ -29,12 +49,14 @@ npm run build && npm run serve   # production build on http://127.0.0.1:8080/?ki
 | param | meaning |
 |---|---|
 | `w`, `h` | display resolution (default 1280×400 from `config/default.json`) |
-| `scene=spectrum` | start scene |
+| `scene=spectrum` | start scene (default `boot`) |
 | `debug=1` | show the debug overlay |
 | `throttle=soft\|hard` | Pi 4 throttle (see below) |
 | `palette=oel\|blue\|cyan\|green\|amber` | theme (default `oel`, aqua) |
 | `fx=0` or `fx=glow:0.8,grid:0.3,vignette:0.5` | panel effects (bloom / pixel grid / edge shading) |
 | `dim=auto\|day\|night` | day/night mode |
+| `attract=0` | stay on one scene |
+| `strip=0` | hide the now-playing strip |
 | `o.<key>=<value>` | scene option override for the start scene, e.g. `o.style=mirror` |
 | `bench=8` | benchmark every scene for 8 s and show the results on screen |
 | `kiosk` | hide the cursor and the dev surround |
@@ -47,11 +69,11 @@ Drop an audio file onto the page to drive the visuals with real FFT data.
 |---|---|---|
 | → / ← | next / previous scene | rotary encoder |
 | Enter / Space (short) | toggle dim (night) mode | encoder press |
-| Enter / Space (hold 0.7 s) | settings overlay *(later milestone)* | encoder long-press |
+| Enter / Space (hold 0.7 s) | settings menu (rotate = move, press = change, long-press / Esc = close) | encoder long-press |
 | D or \` | debug overlay | |
 | T | throttle off → soft → hard | |
 | S | audio source: procedural ⇄ mic/line-in | |
-| A | attract mode on/off *(later milestone)* | |
+| A | attract mode on/off | |
 | F | fullscreen | |
 
 ## Performance tooling
@@ -95,8 +117,10 @@ a JSON manifest:
 ```
 
 - `npm run sprites` regenerates them from the scripts in `tools/sprites/`
-  (the dolphin, gull and splash scripts). 4× previews go to
-  `tools/sprites/preview/`.
+  (dolphin, gull, splash, car + beam, roadside, bikes, props3d). 4× previews
+  go to `tools/sprites/preview/`. Cars are height fields ray-cast at 32
+  headings; bikes are 2D primitives rasterized at each lean angle, so every
+  frame is drawn cleanly instead of rotating pixels.
 - Sheets marked `"palette": "master"` use the colors in
   `assets/sprites/master-palette.gpl` (load it in Aseprite). At runtime those
   exact colors are remapped to the active theme and day/night brightness, and
@@ -108,7 +132,11 @@ a JSON manifest:
 
 Shared helpers: `src/gfx/parallax.ts` (tiling layers at fractions of the
 camera speed), `src/gfx/particles.ts` (allocation-free pool),
-`src/gfx/pixels.ts` (dithered gradients, seamless noise for tiles).
+`src/gfx/pixels.ts` (dithered gradients, seamless noise for tiles),
+`src/gfx/dotfont.ts` + `dotpanel.ts` (original 5×7 font; a dot-matrix panel
+that costs three blits per frame), `src/gfx/segments.ts` (seven-segment
+digits), `src/gfx/road3d.ts` (pseudo-3D segment road with curves, hills and
+scaled props).
 
 ## Layout
 
@@ -122,9 +150,10 @@ src/meta/      NowPlaying interface, MockProvider
 src/gfx/       themes, day/night manager, glow baking, sprites, parallax, particles, dither helpers
 src/input/     InputManager (key → action, long-press)
 src/scenes/    types.ts (Scene interface), registry.ts (add scenes here), one folder per scene
-src/ui/        debug overlay
+src/ui/        debug overlay, settings menu, transitions, now-playing strip
 tools/sprites/ sprite generator scripts (npm run sprites)
 tools/bench/   headless benchmark runner
+docs/          PERF.md (measurements), DEPLOY_PI.md (kiosk setup), screenshots/
 ```
 
 ### Adding a scene

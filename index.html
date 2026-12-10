@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Idle display preview</title>
-    <meta name="claude:search" content="A retro car-stereo idle display preview: a wide, chunky-pixel aqua screen showing a segmented spectrum analyzer and a dolphin demo scene in the style of early-2000s organic-EL head units. Buttons step through scenes, toggle night mode, themes, panel effects and a performance overlay." />
+    <meta name="claude:search" content="A retro car-stereo idle display preview: a wide, chunky-pixel blue/aqua screen cycling original demo scenes in the style of 80s-2000s head units: boot sequence, spectrum analyzer, VFD clock, dot-matrix now-playing marquee, dolphins, night drift, bagger race, grand prix and a touring-bike ride. Buttons step through scenes, open settings, toggle attract mode, night mode, themes, panel effects and a performance overlay." />
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
       body.dev { cursor: default; background: #111; }
@@ -26,7 +26,9 @@
       <button data-a="prev" aria-label="Previous scene">◀</button>
       <span class="name" id="sceneName">…</span>
       <button data-a="next" aria-label="Next scene">▶</button>
-      <button data-a="toggleDim">Day / night</button>
+      <button data-a="toggleDim" title="Encoder press (changes the value while Settings is open)">Day / night</button>
+      <button data-a="settings" title="Encoder long-press; ◀ ▶ move, Day / night changes, Settings again closes">Settings</button>
+      <button data-a="attractToggle">Attract</button>
       <button data-x="palette">Theme</button>
       <button data-x="fx">Panel fx</button>
       <button data-a="debug">Perf overlay</button>

@@ -33,6 +33,34 @@ change.
 The spectrum scene draws 1 background blit, then ≤64 sub-rect blits (bars +
 peaks), all from glow layers baked once. No per-frame blur.
 
+### All scenes: 2026-12-10, 1280×400, 6 s per scene, panel fx on (production build)
+
+| scene | target | internal | 1×: fps / work p95 (ms) | 6× throttle: fps / work p95 / max (ms) | dropped (6×) |
+|---|---|---|---|---|---|
+| spectrum | 60 | 320x100 | 60.0 / 0.80 | 60.0 / 5.0 / 8.2 | 0 |
+| clock | 30 | 640x200 | 30.0 / 1.10 | 30.0 / 7.7 / 11.1 | 0 |
+| marquee | 30 | 640x200 | 30.0 / 1.20 | 30.0 / 7.2 / 16.3 | 0 |
+| dolphins | 15 | 320x100 | 15.0 / 1.10 | 15.0 / 8.6 / 13.6 | 0 |
+| drift | 30 | 320x100 | 30.0 / 1.10 | 30.0 / 8.6 / 18.9 | 0 |
+| baggers | 30 | 320x100 | 30.0 / 1.60 | 30.0 / 14.8 / 19.9 | 0 |
+| gp | 30 | 320x100 | 30.0 / 1.90 | 29.2 / 17.2 / 26.8 | 1 |
+| touring | 30 | 320x100 | 30.0 / 1.60 | 30.0 / 13.4 / 15.6 | 0 |
+
+Budgets are 16.7 ms (60 fps), 33.3 ms (30) and 66.7 ms (15). Worst case
+at 6× is the GP scene at about half its budget at p95. What each scene does
+per frame:
+
+- **clock / marquee / boot:** a `DotPanel` is a byte buffer of dot levels →
+  one `putImageData` of cols×rows pixels → one scaled blit → one mask blit.
+  Clock digits are glow-baked layers, one blit each.
+- **drift:** the track, kerbs, grass and lamp pools are baked once into a
+  world layer (≈1340×760). A frame is one sub-rect blit of it, one blit of
+  the skid layer, two beam sprites, ≈20 depth-sorted sprites and ≤320 smoke
+  rects. Skid marks fade with one `destination-out` fill every 2.5 s.
+- **road scenes:** the segment road fills about 6 rects per visible row
+  (≈60 rows), then ≈40–80 scaled prop blits and the riders. Sky and hill
+  layers are baked.
+
 ## Raspberry Pi 4
 
 _To fill in: open `http://127.0.0.1:8080/?kiosk&bench=8` on the Pi and paste
