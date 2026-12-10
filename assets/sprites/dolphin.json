@@ -1,10 +1,10 @@
 {
   "image": "dolphin.png",
-  "frameWidth": 38,
-  "frameHeight": 32,
+  "frameWidth": 62,
+  "frameHeight": 54,
   "anchor": [
-    19,
-    16
+    31,
+    27
   ],
   "palette": "master",
   "animations": {

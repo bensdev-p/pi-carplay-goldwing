@@ -1,5 +1,6 @@
 import { makeLayer } from './layer';
 import { THEMES, Palette, hexToRgb } from './palettes';
+import { OEL_TONES } from './tone';
 
 /** Manifest next to each PNG in assets/sprites/. One animation per row. */
 export interface SpriteAnimation {
@@ -29,13 +30,18 @@ export interface VariantSpec {
   shift?: number;
 }
 
-// Master colors → index (1..8 ramp, 9 accent, 10 hot)
+// Master colors → index: 1..8 blue ramp, 9 accent, 10 hot, 20..23 OEL tones (black, dark, mid, bright)
+const TONE_BASE = 20;
 const MASTER_INDEX = (() => {
   const m = new Map<number, number>();
   const t = THEMES.blue;
   [...t.ramp, t.accent, t.hot].forEach((hex, i) => {
     const [r, g, b] = hexToRgb(hex);
     m.set((r << 16) | (g << 8) | b, i + 1);
+  });
+  OEL_TONES.forEach((hex, i) => {
+    const [r, g, b] = hexToRgb(hex);
+    m.set((r << 16) | (g << 8) | b, TONE_BASE + i);
   });
   return m;
 })();
@@ -96,7 +102,14 @@ export class SpriteSheet {
         if (!a) continue;
         let r = src[i], g = src[i + 1], b = src[i + 2];
         const idx = recolor ? MASTER_INDEX.get((r << 16) | (g << 8) | b) : undefined;
-        if (idx !== undefined) {
+        if (idx !== undefined && idx >= TONE_BASE) {
+          // tone sprites: a negative shift steps down a level; a dark pixel
+          // stepped below 1 becomes line-hatched instead of vanishing
+          let lvl = idx - TONE_BASE + (lvlShift(idx, shift));
+          const y = ((i >> 2) / w) | 0;
+          if (lvl < 1 && idx - TONE_BASE >= 1) lvl = y & 1 ? 0 : 1;
+          [r, g, b] = palette.tonesRGB[Math.max(0, Math.min(3, lvl))];
+        } else if (idx !== undefined) {
           const target = idx <= 8 ? Math.max(1, Math.min(8, idx + shift)) : shift < 0 ? Math.max(1, 8 + shift) : idx;
           [r, g, b] = colors[target];
         } else {
@@ -153,6 +166,17 @@ export class SpriteSheet {
     if (cut < fh) g.drawImage(this.img(below), sx, sy + cut, fw, fh - cut, dx, dy + cut, fw, fh - cut);
   }
 
+  /** Draw only the part of a frame above screen row `cutY` (e.g. a dolphin breaking the surface). */
+  drawAbove(g: CanvasRenderingContext2D, anim: SpriteAnimation, frame: number, x: number, y: number, cutY: number, variant = 'base') {
+    const { frameWidth: fw, frameHeight: fh, anchor } = this.manifest;
+    const f = Math.min(anim.frames - 1, Math.max(0, frame | 0));
+    const dx = Math.round(x - anchor[0]);
+    const dy = Math.round(y - anchor[1]);
+    const h = Math.min(fh, Math.round(cutY) - dy);
+    if (h <= 0) return;
+    g.drawImage(this.img(variant), f * fw, anim.row * fh, fw, h, dx, dy, fw, h);
+  }
+
   /** Index of the frame whose angle is closest to `deg` (for angle-indexed animations). */
   frameForAngle(anim: SpriteAnimation, deg: number) {
     const a = anim.angles;
@@ -161,6 +185,10 @@ export class SpriteSheet {
     for (let i = 1; i < a.length; i++) if (Math.abs(a[i] - deg) < Math.abs(a[best] - deg)) best = i;
     return best;
   }
+}
+
+function lvlShift(idx: number, shift: number) {
+  return idx === TONE_BASE ? 0 : shift; // black stays black
 }
 
 function hexToRgbCss(css: string): [number, number, number] {

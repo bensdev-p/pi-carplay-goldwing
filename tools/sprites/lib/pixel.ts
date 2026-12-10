@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { THEMES, hexToRgb } from '../../../src/gfx/palettes';
+import { OEL_TONES, toneLevel } from '../../../src/gfx/tone';
 
 /** Index 0 = transparent; 1..8 = ramp[0..7]; 9 = accent; 10 = hot. */
 export const T = 0;
@@ -19,8 +20,19 @@ export const R = (i: number) => 1 + Math.max(0, Math.min(7, Math.round(i)));
 export const ACCENT = 9;
 export const HOT = 10;
 
+/** 11..14 = the four OEL tones: black (opaque), dark, mid, bright. Preferred for new art. */
+export const TN = (level: number) => 11 + Math.max(0, Math.min(3, Math.round(level)));
+/** Continuous tone (0..1) at pixel (x, y) → hatched tone index. */
+export const tone = (t: number, x: number, y: number) => TN(toneLevel(t, x, y));
+
 const MASTER = THEMES.blue;
-export const MASTER_RGB: [number, number, number][] = [[0, 0, 0], ...MASTER.ramp.map(hexToRgb), hexToRgb(MASTER.accent), hexToRgb(MASTER.hot)];
+export const MASTER_RGB: [number, number, number][] = [
+  [0, 0, 0],
+  ...MASTER.ramp.map(hexToRgb),
+  hexToRgb(MASTER.accent),
+  hexToRgb(MASTER.hot),
+  ...OEL_TONES.map(hexToRgb),
+];
 
 export class Bitmap {
   readonly px: Uint8Array;
@@ -195,8 +207,8 @@ export function writeSheet(
 
 /** GIMP/Aseprite palette file of the master colors, for hand-editing sprites. */
 export function writeMasterPalette(outDir: string) {
-  const names = ['ramp0 (ghost)', 'ramp1', 'ramp2', 'ramp3', 'ramp4', 'ramp5', 'ramp6', 'ramp7 (brightest)', 'accent', 'hot'];
-  const lines = ['GIMP Palette', 'Name: Idle Display Master', 'Columns: 10', '#'];
+  const names = ['ramp0 (ghost)', 'ramp1', 'ramp2', 'ramp3', 'ramp4', 'ramp5', 'ramp6', 'ramp7 (brightest)', 'accent', 'hot', 'tone 0 black', 'tone 1 dark', 'tone 2 mid', 'tone 3 bright'];
+  const lines = ['GIMP Palette', 'Name: Idle Display Master', 'Columns: 4', '# Use the last four (OEL tones) for new art; the others are legacy ramp colors.', '#'];
   MASTER_RGB.slice(1).forEach(([r, g, b], i) => lines.push(`${String(r).padStart(3)} ${String(g).padStart(3)} ${String(b).padStart(3)}\t${names[i]}`));
   fs.writeFileSync(path.join(outDir, 'master-palette.gpl'), lines.join('\n') + '\n');
 }

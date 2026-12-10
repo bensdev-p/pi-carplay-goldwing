@@ -17,15 +17,19 @@ export interface ThemeDef {
   accent: string;
   /** Hottest highlight (clip / sparkle). */
   hot: string;
+  /** The 4 display tones: black, dark, mid, bright. Default: black + ramp[3], ramp[5], ramp[7]. */
+  tones?: [string, string, string, string];
 }
 
 export const THEMES: Record<string, ThemeDef> = {
   oel: {
     id: 'oel',
     name: 'Aqua OEL',
-    ramp: ['#031a1e', '#06343a', '#0b5a63', '#118690', '#19b2bb', '#2bd8dc', '#6af4f0', '#d4fffb'],
-    accent: '#a8fff8',
-    hot: '#ffffff',
+    // Only 4 real colors on this panel; the ramp maps onto them for older code paths.
+    ramp: ['#000000', '#079eaf', '#079eaf', '#079eaf', '#05c7dc', '#05c7dc', '#00ffff', '#00ffff'],
+    accent: '#00ffff',
+    hot: '#00ffff',
+    tones: ['#000000', '#079eaf', '#05c7dc', '#00ffff'],
   },
   blue: {
     id: 'blue',
@@ -67,6 +71,9 @@ export interface Palette {
   readonly ramp: readonly string[];
   readonly rampRGB: readonly RGB[];
   readonly ghost: string;
+  /** 4 tones (black, dark, mid, bright) used by the OEL tone renderer. */
+  readonly tones: readonly string[];
+  readonly tonesRGB: readonly RGB[];
   readonly accent: string;
   readonly hot: string;
   /** Monotonic id, bumps on every change, so scenes can cheaply detect "re-bake needed". */
@@ -95,7 +102,11 @@ export function resolvePalette(themeId: string, mode: DisplayMode, brightness: n
   const k = Math.max(0.05, Math.min(1, brightness));
   const rampRGB = t.ramp.map((c) => scaleRgb(hexToRgb(c), k));
   const ghostK = mode === 'night' ? 0.55 : 1;
+  const toneHex = t.tones ?? ['#000000', t.ramp[3], t.ramp[5], t.ramp[7]];
+  const tonesRGB = toneHex.map((c) => scaleRgb(hexToRgb(c), k));
   return {
+    tones: tonesRGB.map((c) => rgbToCss(c)),
+    tonesRGB,
     id: t.id,
     mode,
     brightness: k,
