@@ -191,7 +191,12 @@ export class IdleDisplay {
       const f = findScene(id);
       return !!f && !f.oneShot && c.enabled[id] !== false;
     };
-    const list = c.order.filter(rotating);
+    // Scenes added since the config was saved (an older config.json or browser
+    // storage) aren't in its order yet: append them so they still play.
+    // Turning a scene off is done with scenes.enabled, not by leaving it out.
+    const known = new Set(c.order);
+    const order = [...c.order, ...SCENES.map((s) => s.id).filter((id) => !known.has(id))];
+    const list = order.filter(rotating);
     return list.length ? list : SCENES.filter((s) => !s.oneShot).map((s) => s.id);
   }
 
