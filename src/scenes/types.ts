@@ -18,6 +18,8 @@ export interface SceneContext {
   readonly assets: AssetStore;
   readonly rng: Rng;
   readonly config: Readonly<AppConfig>;
+  /** Short description of the active audio source (e.g. "procedural"). */
+  readonly audioLabel: string;
   /** This scene's entry from config.scenes.overrides, merged over its own defaults by the scene. */
   readonly overrides: Readonly<Record<string, unknown>>;
 }
@@ -37,6 +39,10 @@ export interface Scene {
   /** Internal resolution = display / pixelScale. */
   readonly pixelScale: number;
   readonly nowPlayingStrip?: 'top' | 'bottom' | 'none';
+  /** Plays once (e.g. the boot sequence): skipped by next/prev and attract mode. */
+  readonly oneShot?: boolean;
+  /** Set true when a one-shot scene is done; the app then moves to the first playlist scene. */
+  readonly finished?: boolean;
   preload?(ctx: SceneContext): Promise<void>;
   init(ctx: SceneContext): void;
   update(dt: number, ctx: SceneContext): void;
@@ -49,5 +55,7 @@ export interface Scene {
 export interface SceneFactory {
   readonly id: string;
   readonly title: string;
+  /** Plays once (boot sequence): not part of next/prev or attract rotation. */
+  readonly oneShot?: boolean;
   create(): Scene;
 }

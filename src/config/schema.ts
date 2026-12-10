@@ -30,6 +30,8 @@ export interface AppConfig {
   };
   location: { timeZone: string; lat: number; lon: number };
   clock: { hour12: boolean; dateFormat: 'us' | 'iso' | 'eu' };
+  /** Dot-matrix now-playing strip over scenes that ask for one. */
+  nowPlaying: { strip: boolean };
   audio: { source: AudioSourceId; bands: number; seed: number };
   scenes: {
     order: string[];

@@ -26,6 +26,9 @@
     "hour12": true,
     "dateFormat": "us"
   },
+  "nowPlaying": {
+    "strip": true
+  },
   "audio": {
     "source": "procedural",
     "bands": 32,
@@ -34,13 +37,18 @@
   "scenes": {
     "order": [
       "spectrum",
+      "clock",
+      "marquee",
       "dolphins"
     ],
     "enabled": {
+      "boot": true,
       "spectrum": true,
+      "clock": true,
+      "marquee": true,
       "dolphins": true
     },
-    "startScene": "spectrum",
+    "startScene": "boot",
     "overrides": {}
   },
   "attract": {

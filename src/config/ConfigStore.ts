@@ -102,6 +102,7 @@ export class ConfigStore {
     }
     if (p.has('dim')) c.theme.dimMode = p.get('dim') as AppConfig['theme']['dimMode'];
     if (p.has('attract')) c.attract.enabled = p.get('attract') !== '0';
+    if (p.has('strip')) c.nowPlaying.strip = p.get('strip') !== '0';
     if (p.has('audio')) c.audio.source = p.get('audio') as AppConfig['audio']['source'];
     // Scene option overrides: ?o.style=mirror&o.segments=12 apply to the start scene.
     for (const [k, v] of p) {

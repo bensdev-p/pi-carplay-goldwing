@@ -72,7 +72,7 @@ const BUBBLE = 1;
 class DolphinsScene implements Scene {
   readonly id = 'dolphins';
   readonly title = 'Dolphins';
-  readonly nowPlayingStrip = 'none' as const;
+  readonly nowPlayingStrip = 'top' as const;
   pixelScale = DEFAULTS.pixelScale;
   targetFps = DEFAULTS.fps;
 

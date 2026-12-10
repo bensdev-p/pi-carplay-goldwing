@@ -17,6 +17,7 @@ import type { MetadataProvider, NowPlaying } from './meta/NowPlaying';
 import { SCENES, findScene } from './scenes/registry';
 import type { Scene, SceneContext } from './scenes/types';
 import { DebugOverlay } from './ui/debugOverlay';
+import { NowPlayingStrip } from './ui/NowPlayingStrip';
 
 export interface IdleDisplayOptions {
   /** Pre-loaded config store (Electron passes its own backend). */
@@ -55,6 +56,7 @@ class MutableContext implements SceneContext {
   palette!: Palette;
   clock = { now: new Date(), t: 0 };
   overrides: Record<string, unknown> = {};
+  audioLabel = '';
   constructor(
     public assets: AssetStore,
     public rng: Rng,
@@ -80,6 +82,8 @@ export class IdleDisplay {
   private audio: AudioSource;
   private t0 = performance.now();
   private lastAction = '';
+  private leavingOneShot = false;
+  private strip = new NowPlayingStrip();
   private unsubMeta: (() => void) | null = null;
   private onResize = () => this.renderer.fitToWindow(this.fit);
 
@@ -162,8 +166,12 @@ export class IdleDisplay {
   /** Enabled scenes in configured order. */
   playlist(): string[] {
     const c = this.store.config.scenes;
-    const list = c.order.filter((id) => c.enabled[id] !== false && findScene(id));
-    return list.length ? list : SCENES.map((s) => s.id);
+    const rotating = (id: string) => {
+      const f = findScene(id);
+      return !!f && !f.oneShot && c.enabled[id] !== false;
+    };
+    const list = c.order.filter(rotating);
+    return list.length ? list : SCENES.filter((s) => !s.oneShot).map((s) => s.id);
   }
 
   async setScene(id: string) {
@@ -184,6 +192,7 @@ export class IdleDisplay {
     ctx.palette = this.theme.palette;
     ctx.audio = this.audio.sample(this.now());
     ctx.clock.now = new Date();
+    ctx.audioLabel = this.audio.label;
     next.init(ctx);
     this.scene = next;
     this.sceneId = factory.id;
@@ -221,6 +230,7 @@ export class IdleDisplay {
       this.audio = this.makeAudio('procedural');
       await this.audio.start();
     }
+    this.ctx.audioLabel = this.audio.label;
   }
 
   get audioLabel() {
@@ -303,7 +313,16 @@ export class IdleDisplay {
     ctx.audio = this.audio.sample(ctx.clock.t);
     scene.update(dt, ctx);
     scene.render(this.renderer.ctx, ctx);
+    const where = scene.nowPlayingStrip;
+    if (this.store.config.nowPlaying.strip && (where === 'top' || where === 'bottom')) {
+      this.strip.update(dt, ctx.nowPlaying);
+      this.strip.render(this.renderer.ctx, where, ctx.width, ctx.height, ctx.pixelScale, ctx.palette);
+    }
     this.renderer.present();
+    if (scene.finished && !this.leavingOneShot) {
+      this.leavingOneShot = true;
+      void this.setScene(this.playlist()[0]).finally(() => (this.leavingOneShot = false));
+    }
     const work = performance.now() - t0;
     this.perf.applyHardThrottle(work);
     this.perf.record(nowMs, work, intervalMs);
@@ -325,7 +344,7 @@ export class IdleDisplay {
    * Run every registered scene for `secs` after a warm-up and collect stats.
    * Exposed in the page as window.__bench (see tools/bench/run.mjs).
    */
-  async bench(secs = 8, warmup = 1.5, ids: string[] = SCENES.map((s) => s.id)): Promise<BenchResult[]> {
+  async bench(secs = 8, warmup = 1.5, ids: string[] = SCENES.filter((s) => !s.oneShot).map((s) => s.id)): Promise<BenchResult[]> {
     const out: BenchResult[] = [];
     const wait = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
     if (!this.running) this.start();
