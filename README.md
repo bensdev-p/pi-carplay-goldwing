@@ -7,13 +7,9 @@ animation is original: no manufacturer logos, wordmarks or liveries.
 
 **Look:** modeled on the early-2000s *organic EL* head-unit displays:
 chunky pixels (320×100 internal on a 1280×400 panel, close to the classic
-256×64 OEL density) and exactly four tones: black plus three aqua levels
-(`#079EAF`, `#05C7DC`, `#00FFFF`). Areas are flat, posterized fills. In-between
-values are drawn as row hatching rather than ordered dithering: dotted rows for
-25%, alternating lines for 50% and `:#:#` rows for 75% (`src/gfx/tone.ts`).
-Illustrated scenes are dense and bright (about half the pixels lit), the camera
-keeps moving, and motion is stepped at ~15 fps. A light dot grid and
-bloom are on by default. The style is the reference;
+256×64 OEL density), one aqua hue on black, heavy ordered dithering instead of
+flat fills, a visible dot grid, phosphor bloom, and stepped ~15 fps
+frame-by-frame motion for the illustrated scenes. The style is the reference;
 no original clips, artwork or brand marks are used or traced.
 
 TypeScript + Vite + Canvas 2D. Runs full-screen in Chromium kiosk mode, and is
@@ -112,11 +108,7 @@ a JSON manifest:
 
 Shared helpers: `src/gfx/parallax.ts` (tiling layers at fractions of the
 camera speed), `src/gfx/particles.ts` (allocation-free pool),
-`src/gfx/tone.ts` + `src/gfx/toneBake.ts` (the 4-tone hatching rule, and
-baking any `(x, y) → tone` function into a layer at init), and
-`src/gfx/pixels.ts` (legacy dithered gradients, seamless noise for tiles).
-Scenes don't rotate the whole frame: rotating breaks the row hatching into
-seams, so the dolphin scene's `roll` option defaults to 0.
+`src/gfx/pixels.ts` (dithered gradients, seamless noise for tiles).
 
 ## Layout
 

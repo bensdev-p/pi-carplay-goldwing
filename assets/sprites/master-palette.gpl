@@ -1,7 +1,6 @@
 GIMP Palette
 Name: Idle Display Master
-Columns: 4
-# Use the last four (OEL tones) for new art; the others are legacy ramp colors.
+Columns: 10
 #
   2  11  46	ramp0 (ghost)
   6  24  92	ramp1
@@ -13,7 +12,3 @@ Columns: 4
 232 247 255	ramp7 (brightest)
  63 230 255	accent
 255 255 255	hot
-  0   0   0	tone 0 black
-  7 158 175	tone 1 dark
-  5 199 220	tone 2 mid
-  0 255 255	tone 3 bright

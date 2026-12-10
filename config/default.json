@@ -6,9 +6,9 @@
     "defaultPixelScale": 4,
     "smoothScaling": false,
     "fx": {
-      "glow": 0.3,
-      "pixelGrid": 0.25,
-      "vignette": 0.35
+      "glow": 0.55,
+      "pixelGrid": 0.5,
+      "vignette": 0.6
     }
   },
   "theme": {

@@ -2,15 +2,13 @@
  * Water splash (re-entry crown + droplets), 7 frames, anchored at the
  * waterline (bottom center).
  */
-import { Bitmap, TN, writeSheet } from './lib/pixel';
-
-const R = (i: number) => TN(i >= 7 ? 3 : i >= 5 ? 2 : 1); // legacy ramp → tone
+import { Bitmap, R, writeSheet } from './lib/pixel';
 import { Rng } from '../../src/core/rng';
 
 // Sized for 320×100.
-const W = 34;
-const H = 26;
-const K = 0.85; // scale vs. the original 40×32 design
+const W = 26;
+const H = 20;
+const K = 0.62; // scale vs. the original 40×32 design
 const FRAMES = 7;
 
 export function buildSplash(outDir: string) {

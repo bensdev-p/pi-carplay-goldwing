@@ -33,22 +33,6 @@ change.
 The spectrum scene draws 1 background blit, then ≤64 sub-rect blits (bars +
 peaks), all from glow layers baked once. No per-frame blur.
 
-### Restyle (4 tones + row hatching): 2026-12-10, 1280×400, 8 s per scene, panel fx on
-
-| scene | target | internal | cpu throttle | fps | work avg | work p95 | frame p95 | dropped |
-|---|---|---|---|---|---|---|---|---|
-| spectrum | 60 | 320x100 | 1× | 60.0 | 0.56 | 0.80 | 16.7 | 0 |
-| dolphins | 15 | 320x100 | 1× | 15.0 | 0.82 | 1.20 | 66.8 | 0 |
-| spectrum | 60 | 320x100 | 6× | 60.0 | 3.32 | 6.30 | 16.7 | 0 |
-| dolphins | 15 | 320x100 | 6× | 15.0 | 5.80 | 8.50 | 66.7 | 0 |
-
-The dolphin sea is now one baked 1-px strip per row, scrolled at that row's
-perspective speed, so the scene does more blits per frame (about 75 rows plus
-clouds and sprites). At 6× throttle it still uses only 13% of its 66 ms
-budget. The tone bakes (sky, clouds, sea, spectrum ghost grid) run once at
-init or on a theme change. The spectrum scene dropped its baked glow
-(`glowBlur: 0`), so it keeps exactly four colors.
-
 ## Raspberry Pi 4
 
 _To fill in: open `http://127.0.0.1:8080/?kiosk&bench=8` on the Pi and paste

@@ -1,6 +1,6 @@
 import { resampleBands } from '../../audio/bands';
+import { makeLayer } from '../../gfx/layer';
 import { Layer, bakeGlow, flipV } from '../../gfx/glow';
-import { bakeTone } from '../../gfx/toneBake';
 import type { Scene, SceneContext, SceneFactory } from '../types';
 
 /* =========================================================================
@@ -23,18 +23,15 @@ const DEFAULTS = {
   barFallRate: 20, // segments / s
   peakHold: 0.55, // s before a peak dot starts falling
   peakGravity: 36, // segments / s²
-  glowBlur: 0, // px (internal) baked halo; 0 keeps strictly 4 tones (panel bloom adds glow)
-  /** Tone zones: [fraction of height where zone starts, tone 0..1]. In-between
-   *  tones render as OEL row hatching (e.g. 0.5 = alternating dark/mid rows). */
+  glowBlur: 2, // px (internal), baked once; the panel bloom adds the rest
+  /** Color zones: [fraction of height where zone starts, ramp index]. */
   zones: [
-    [0.0, 0.34],
-    [0.45, 0.5],
-    [0.65, 0.67],
-    [0.85, 1],
+    [0.0, 4],
+    [0.5, 5],
+    [0.74, 6],
+    [0.9, 7],
   ] as [number, number][],
-  /** Tone of unlit "ghost" segments: sparse dark dots so the grid reads at rest. */
-  ghostTone: 0.09,
-  peakTone: 1,
+  peakColor: 'accent' as 'accent' | 'hot' | number,
 };
 type Opts = typeof DEFAULTS;
 
@@ -96,11 +93,11 @@ class SpectrumScene implements Scene {
     this.baseY = o.style === 'mirror' ? top + this.segPitch * o.segments - o.segGap / 2 : top + used;
   }
 
-  private zoneTone(seg: number): number {
+  private zoneColor(ctx: SceneContext, seg: number): string {
     const f = seg / this.o.segments;
-    let t = this.o.zones[0][1];
-    for (const [start, tone] of this.o.zones) if (f >= start) t = tone;
-    return t;
+    let idx = this.o.zones[0][1];
+    for (const [start, ramp] of this.o.zones) if (f >= start) idx = ramp;
+    return ctx.palette.ramp[idx];
   }
 
   /** Bake: full background with ghost segments, one lit column strip, one peak dot. */
@@ -111,42 +108,41 @@ class SpectrumScene implements Scene {
     const pad = this.pad;
     const stripH = this.segPitch * o.segments;
 
-    // Lit column: segment 0 at the bottom, each segment one flat (or hatched) tone.
-    const segOf = (y: number) => {
-      const fromBottom = stripH - 1 - y;
-      const s = Math.floor(fromBottom / this.segPitch);
-      const inSeg = fromBottom - s * this.segPitch;
-      return inSeg < this.segH ? s : -1; // -1 = gap row
-    };
-    const core = bakeTone(this.barW, stripH, pal, (_x, y) => {
-      const s = segOf(y);
-      return s < 0 ? -1 : this.zoneTone(s);
-    });
-    this.strip = pad
-      ? bakeGlow(this.barW, stripH, pad, (g) => g.drawImage(core.canvas as CanvasImageSource, 0, 0), pal.tones[2], o.glowBlur)
-      : core;
+    // Lit column: segment 0 at the bottom.
+    this.strip = bakeGlow(
+      this.barW,
+      stripH,
+      pad,
+      (g) => {
+        for (let s = 0; s < o.segments; s++) {
+          g.fillStyle = this.zoneColor(ctx, s);
+          g.fillRect(0, stripH - (s + 1) * this.segPitch + o.segGap, this.barW, this.segH);
+        }
+      },
+      pal.ramp[5],
+      o.glowBlur,
+    );
     this.stripDown = o.style === 'mirror' ? flipV(this.strip) : null;
 
-    const peakCore = bakeTone(this.barW, this.segH, pal, () => o.peakTone);
-    this.peak = pad
-      ? bakeGlow(this.barW, this.segH, pad, (g) => g.drawImage(peakCore.canvas as CanvasImageSource, 0, 0), pal.tones[3], o.glowBlur)
-      : peakCore;
+    const peakFill = o.peakColor === 'accent' ? pal.accent : o.peakColor === 'hot' ? pal.hot : pal.ramp[o.peakColor];
+    this.peak = bakeGlow(this.barW, this.segH, pad, (g) => {
+      g.fillStyle = peakFill;
+      g.fillRect(0, 0, this.barW, this.segH);
+    }, peakFill, o.glowBlur);
 
-    // Background: true black + every segment as sparse ghost hatching. The
-    // hatch phase is in screen coordinates so it stays fixed as bars move.
-    const rects: [number, number][] = [];
+    // Background: true black + every segment in its unlit ghost color.
+    this.bg = makeLayer(ctx.width, ctx.height);
+    const b = this.bg.ctx;
+    b.fillStyle = '#000';
+    b.fillRect(0, 0, ctx.width, ctx.height);
+    b.fillStyle = pal.ghost;
     for (let i = 0; i < o.bands; i++) {
       const x = Math.round(this.x0 + i * this.pitchX);
       for (let s = 0; s < o.segments; s++) {
-        rects.push([x, Math.round(this.segTop(s, true))]);
-        if (o.style === 'mirror') rects.push([x, Math.round(this.segTop(s, false))]);
+        b.fillRect(x, this.segTop(s, true), this.barW, this.segH);
+        if (o.style === 'mirror') b.fillRect(x, this.segTop(s, false), this.barW, this.segH);
       }
     }
-    const lit = new Uint8Array(ctx.width * ctx.height);
-    for (const [rx, ry] of rects)
-      for (let y = Math.max(0, ry); y < Math.min(ctx.height, ry + this.segH); y++)
-        lit.fill(1, y * ctx.width + Math.max(0, rx), y * ctx.width + Math.min(ctx.width, rx + this.barW));
-    this.bg = bakeTone(ctx.width, ctx.height, pal, (x, y) => (lit[y * ctx.width + x] ? o.ghostTone : 0));
   }
 
   /** Top y of segment s, going up (or down for the lower half in mirror style). */

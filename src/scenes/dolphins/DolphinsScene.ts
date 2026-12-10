@@ -1,83 +1,73 @@
 import { Rng } from '../../core/rng';
+import { Layer, bakeGlow } from '../../gfx/glow';
 import { makeLayer } from '../../gfx/layer';
 import { Parallax, TileLayer } from '../../gfx/parallax';
 import { ParticlePool } from '../../gfx/particles';
-import { periodicNoise } from '../../gfx/pixels';
+import { blitImageData, dither, ditherGradient, parseColor, periodicNoise } from '../../gfx/pixels';
 import { Animator, SpriteSheet } from '../../gfx/sprites';
-import { bakeTone } from '../../gfx/toneBake';
 import type { Scene, SceneContext, SceneFactory } from '../types';
 
 /* =========================================================================
- * Dolphins: open ocean at sunset (or under the moon), seen from a camera
- * gliding alongside a pod. Classic OEL look: 4 tones, row hatching, dense and
- * bright, with the whole frame moving: the horizon rolls and bobs, every sea
- * row scrolls at its own perspective speed, glitter dances under the sun.
- * Dolphins porpoise constantly and make big leaps on the beat.
- *
- * Lengths are design px at 320×100 and scale with the internal height.
- * Per-install overrides: config.scenes.overrides.dolphins
+ * Dolphins: a pod swimming in an underwater cutaway, leaping on the beat,
+ * under a striped sunset sun (day) or moon and stars (night).
+ * Tweak everything here; per-install overrides: config.scenes.overrides.dolphins
  * ========================================================================= */
+// Lengths are "design px" at the 320×100 OEL-density layout and scale with the
+// internal height, so other resolutions keep the same composition.
 const DEFAULTS = {
   pixelScale: 4,
-  fps: 15, // stepped, frame-by-frame OEL feel (every 4th vsync at 60 Hz)
-  horizon: 0.42, // fraction of the frame height
-  camSpeed: 30, // design px/s of the nearest sea row
-  beatSurge: 0.9, // extra camera speed right after a beat
-  // Degrees of horizon roll. Off by default: rotating the frame breaks the
-  // horizontal line hatching into visible seams. Try 1–2 if you like the sway.
-  roll: 0,
-  rollPeriod: 11, // s
-  bob: 2, // design px of vertical bob (kept to even steps so hatching doesn't strobe)
-  bobPeriod: 6.5,
-  sunX: 0.66, // fraction of width
-  sunR: 15, // design px
-  nearPod: 3,
-  farPod: 2,
-  nearWater: 0.42, // near pod waterline, fraction of the sea height below the horizon
-  farWater: 0.12,
-  nearLeap: [13, 30] as [number, number], // design px above the waterline
-  farLeap: [5, 11] as [number, number],
-  porpoise: [3, 6] as [number, number], // small surfacing hops
-  gravity: 120, // design px/s² (far pod uses 60%)
-  leapChanceOnBeat: 0.55,
-  globalCooldown: 0.35,
-  dolphinCooldown: 2,
-  maxQuiet: 3.5, // s without a big leap → force one (silence still has life)
-  glitter: 40,
-  gulls: 3,
-  sky: 'auto' as 'auto' | 'day' | 'night',
+  fps: 15, // stepped, frame-by-frame OEL feel (every 4th vsync at 60 Hz); 30/60 for smooth motion
+  horizonY: 47,
+  surfaceY: 60, // near waterline; below is the underwater cutaway
+  cameraSpeed: 17, // px/s, foreground scroll
+  podSize: 4,
+  podSpread: [0.24, 0.78] as [number, number], // fraction of width the pod occupies
+  swimDepth: [70, 85] as [number, number],
+  leapHeight: [12, 30] as [number, number], // px above the surface at the apex
+  gravity: 125, // px/s²
+  leapVisualSpeed: 48, // horizontal speed used to derive the body pitch
+  leapChanceOnBeat: 0.45,
+  globalCooldown: 0.4, // s between any two leaps
+  dolphinCooldown: 2.4, // s before the same dolphin leaps again
+  maxQuiet: 4.5, // s without a leap → force one (works with silence too)
+  pairChance: 0.3, // a second dolphin joins the leap
+  bubbleInterval: [0.25, 0.8] as [number, number],
+  stars: 48,
+  gulls: 2,
+  fish: 16,
+  sunX: 0.7, // fraction of width
+  sky: 'auto' as 'auto' | 'day' | 'night', // auto = follows day/night mode
 };
 type Opts = typeof DEFAULTS;
 
+const enum DState {
+  Swim,
+  Air, // ballistic: rising from depth, airborne, and the first part of the dive
+  Recover, // back under water, easing to swim depth
+}
+
 interface Dolphin {
-  far: boolean;
   homeX: number;
   x: number;
   y: number;
   vy: number;
-  air: boolean;
-  wasAbove: boolean;
+  state: DState;
+  anim: Animator;
   cooldown: number;
-  nextHop: number;
+  bubbleT: number;
+  depth: number;
   phase: number;
+  wasAbove: boolean;
 }
 
 interface Splash {
   active: boolean;
   x: number;
-  far: boolean;
   anim: Animator;
 }
 
-/** Deterministic 0..1 hash of an integer. */
-const hash = (n: number) => {
-  let x = (n * 374761393 + 668265263) | 0;
-  x = Math.imul(x ^ (x >>> 13), 1274126177);
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
-};
-
-const NEAR_DROP = 0;
-const FAR_DROP = 1;
+const DROPLET = 0;
+const BUBBLE = 1;
 
 class DolphinsScene implements Scene {
   readonly id = 'dolphins';
@@ -87,390 +77,488 @@ class DolphinsScene implements Scene {
   targetFps = DEFAULTS.fps;
 
   private o: Opts = DEFAULTS;
+  /** design px → internal px */
   private k = 1;
   private rng = new Rng(5);
-  private near!: SpriteSheet;
-  private farSheet!: SpriteSheet;
+  private dolphinSheet!: SpriteSheet;
   private splashSheet!: SpriteSheet;
   private gullSheet!: SpriteSheet;
-
-  // geometry
-  private W = 320;
-  private H = 100;
-  private WW = 0; // world (pre-rotation) size, larger than the view so roll never shows corners
-  private WH = 0;
-  private baseHorizon = 0;
-  private bobPx = 0;
-  private sunX = 0;
+  private W = 640;
+  private H = 200;
   private night = false;
 
-  // baked
-  private world!: ReturnType<typeof makeLayer>;
-  private sky!: ReturnType<typeof makeLayer>;
-  private skyH = 0;
-  private sea!: ReturnType<typeof makeLayer>;
-  private seaRows = 0;
-  private seaTW = 0;
-  private rowSpeed = new Float32Array(0);
+  // baked layers
+  private sky!: Layer;
+  private sunOrMoon!: Layer;
+  private farSea!: Layer;
+  private underwater!: Layer;
   private px!: Parallax;
-  private clouds: TileLayer[] = [];
-  private cloudY: number[] = [];
-  private headland!: TileLayer;
-  private tones: readonly string[] = [];
+  private L: Record<string, TileLayer> = {};
+  private particleColors: string[] = [];
+  private reflectColor = '';
+  private starColors: string[] = [];
+  private fishColor = '';
 
-  // state
+  // dynamic state
   private dolphins: Dolphin[] = [];
   private splashes: Splash[] = [];
-  private particles = new ParticlePool(220);
-  private gulls: { x: number; y: number; vx: number; anim: Animator }[] = [];
-  private camX = 0;
-  private surge = 0;
+  private particles = new ParticlePool(260);
+  private stars = new Float32Array(0); // x, y, phase, rate (×4)
+  private gulls: { x: number; y: number; vx: number; wait: number; anim: Animator }[] = [];
+  private fish = new Float32Array(0); // dx, dy, phase (×3)
   private sinceLeap = 0;
   private globalCd = 0;
   private t = 0;
-  private horizonY = 0;
-  private seed = 1;
 
   async preload(ctx: SceneContext) {
-    [this.near, this.farSheet, this.splashSheet, this.gullSheet] = await Promise.all([
+    [this.dolphinSheet, this.splashSheet, this.gullSheet] = await Promise.all([
       ctx.assets.sheet('dolphin'),
-      ctx.assets.sheet('dolphin_far'),
       ctx.assets.sheet('splash'),
       ctx.assets.sheet('gull'),
     ]);
   }
 
   init(ctx: SceneContext) {
-    this.o = { ...DEFAULTS, ...(ctx.overrides as Partial<Opts>) };
-    const o = this.o;
-    this.targetFps = o.fps;
-    const k = (this.k = ctx.height / 100);
+    const raw = { ...DEFAULTS, ...(ctx.overrides as Partial<Opts>) };
     this.W = ctx.width;
     this.H = ctx.height;
-    this.bobPx = Math.round(o.bob * k);
-    // margins: enough for the roll (±roll°) and the bob
-    const mx = Math.ceil(this.H * Math.sin((o.roll * Math.PI) / 180)) + 2;
-    const my = Math.ceil(this.W * 0.5 * Math.sin((o.roll * Math.PI) / 180)) + this.bobPx + 2;
-    this.WW = this.W + mx * 2;
-    this.WH = this.H + my * 2;
-    this.world = makeLayer(this.WW, this.WH);
-    this.baseHorizon = Math.round(my + this.H * o.horizon);
-    this.baseHorizon -= this.baseHorizon & 1; // even, so row hatching stays in phase
-    this.sunX = Math.round(mx + this.W * o.sunX);
+    // scale every design-px length to this resolution
+    const k = (this.k = ctx.height / 100);
+    const sc = (v: number) => v * k;
+    this.o = {
+      ...raw,
+      horizonY: Math.round(sc(raw.horizonY)),
+      surfaceY: Math.round(sc(raw.surfaceY)),
+      cameraSpeed: sc(raw.cameraSpeed),
+      swimDepth: [sc(raw.swimDepth[0]), sc(raw.swimDepth[1])],
+      leapHeight: [sc(raw.leapHeight[0]), sc(raw.leapHeight[1])],
+      gravity: sc(raw.gravity),
+      leapVisualSpeed: sc(raw.leapVisualSpeed),
+    };
+    const o = this.o;
+    this.targetFps = raw.fps;
     this.rng = new Rng(ctx.config.audio.seed + 11);
     const r = this.rng;
 
+    // pod
     this.dolphins = [];
-    const add = (far: boolean, f: number) =>
+    for (let i = 0; i < o.podSize; i++) {
+      const f = o.podSpread[0] + ((o.podSpread[1] - o.podSpread[0]) * (i + 0.5)) / o.podSize;
+      const depth = r.range(o.swimDepth[0], o.swimDepth[1]);
       this.dolphins.push({
-        far,
-        homeX: mx + f * this.W + r.range(-6, 6) * k,
-        x: mx + f * this.W,
-        y: 0,
+        homeX: f * this.W + r.range(-7, 7) * k,
+        x: f * this.W,
+        y: depth,
         vy: 0,
-        air: false,
+        state: DState.Swim,
+        anim: new Animator(this.dolphinSheet.anim('swim'), r.range(0, 1)),
+        cooldown: r.range(0.5, 2),
+        bubbleT: r.range(0, 1),
+        depth,
+        phase: r.range(0, Math.PI * 2),
         wasAbove: false,
-        cooldown: r.range(0.3, 2),
-        nextHop: r.range(0.5, 3),
-        phase: r.range(0, 6.28),
       });
-    for (let i = 0; i < o.farPod; i++) add(true, 0.3 + (i * 0.4) / Math.max(1, o.farPod - 1) + r.range(-0.05, 0.05));
-    for (let i = 0; i < o.nearPod; i++) add(false, 0.2 + (i * 0.45) / Math.max(1, o.nearPod - 1) + r.range(-0.04, 0.04));
-    for (const d of this.dolphins) d.y = this.waterline(d.far, this.baseHorizon) + 6 * k;
+    }
+    this.splashes = Array.from({ length: 8 }, () => ({ active: false, x: 0, anim: new Animator(this.splashSheet.anim('burst')) }));
 
-    this.splashes = Array.from({ length: 6 }, () => ({ active: false, x: 0, far: false, anim: new Animator(this.splashSheet.anim('burst')) }));
+    this.stars = new Float32Array(o.stars * 4);
+    for (let i = 0; i < o.stars; i++) {
+      this.stars[i * 4] = r.range(0, this.W);
+      this.stars[i * 4 + 1] = r.range(2, o.horizonY - 6 * k) * (r.chance(0.6) ? 0.6 : 1);
+      this.stars[i * 4 + 2] = r.range(0, 6.28);
+      this.stars[i * 4 + 3] = r.range(0.6, 2.5);
+    }
     this.gulls = Array.from({ length: o.gulls }, (_, i) => ({
-      x: mx + this.W * (0.15 + i * 0.3),
-      y: 0,
-      vx: r.range(4, 9) * k * (r.chance(0.5) ? 1 : -1),
+      x: this.W * (0.3 + i * 0.35),
+      y: r.range(13, 30) * k,
+      vx: -r.range(5, 11) * k,
+      wait: 0,
       anim: new Animator(this.gullSheet.anim('flap'), r.range(0, 1)),
     }));
-    this.gulls.forEach((g) => (g.y = r.range(10, 30) * k));
+    this.fish = new Float32Array(o.fish * 3);
+    for (let i = 0; i < o.fish; i++) {
+      this.fish[i * 3] = r.range(-11, 11) * k;
+      this.fish[i * 3 + 1] = r.range(-4, 4) * k;
+      this.fish[i * 3 + 2] = r.range(0, 6.28);
+    }
     this.bake(ctx);
   }
 
   onPaletteChange(ctx: SceneContext) {
+    const camX = this.px?.cameraX ?? 0;
+    const time = this.px?.time ?? 0;
     this.bake(ctx);
-  }
-
-  private waterline(far: boolean, horizonY: number) {
-    const seaH = this.WH - horizonY;
-    return Math.round(horizonY + seaH * (far ? this.o.farWater : this.o.nearWater));
+    this.px.cameraX = camX;
+    this.px.time = time;
   }
 
   // ------------------------------------------------------------------ baking
   private bake(ctx: SceneContext) {
     const o = this.o;
     const p = ctx.palette;
-    const k = this.k;
-    const WW = this.WW;
-    const night = (this.night = o.sky === 'night' || (o.sky === 'auto' && p.mode === 'night'));
-    this.tones = p.tones;
+    const ramp = p.ramp;
+    const W = this.W, H = this.H;
+    this.night = o.sky === 'night' || (o.sky === 'auto' && p.mode === 'night');
+    const night = this.night;
     const rng = new Rng(77);
-    for (const sh of [this.near, this.farSheet, this.splashSheet, this.gullSheet]) sh.prepare(p);
 
-    // --- sky: gradient + sun (striped) or moon + stars, all in tones
-    const skyH = (this.skyH = this.baseHorizon + this.bobPx + 2);
-    const sunCY = skyH - Math.round(o.sunR * k * 0.55); // sun sits low, partly set
-    const sunR = o.sunR * k;
-    const moonR = 7 * k, moonCY = skyH * 0.32;
-    const stars = new Set<number>();
-    if (night) for (let i = 0; i < 90; i++) stars.add(Math.floor(rng.range(0, WW)) + Math.floor(rng.range(0, skyH * 0.8)) * WW);
-    this.sky = bakeTone(WW, skyH, p, (x, y) => {
-      const d = (skyH - y) / skyH; // 0 at the horizon … 1 at the top
-      const dx = x - this.sunX;
-      if (!night) {
-        const dy = y - sunCY;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < sunR) {
-          // horizontal slits in the lower half, thickening downward
-          const kk = (dy + sunR * 0.15) / sunR;
-          if (kk > 0 && y % 4 < 1 + kk * 2.4) return 0.45;
-          return 1;
-        }
-        const glow = 0.45 * Math.exp(-(dist * dist) / (2 * (22 * k) ** 2));
-        return Math.min(0.97, 0.88 * Math.pow(1 - d, 3.6) + glow);
-      }
-      const dy = y - moonCY;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < moonR) return (x * 7 + y * 13) % 11 < 3 ? 0.62 : 1;
-      if (stars.has(x + y * WW)) return rng.next() < 0.5 ? 1 : 0.7;
-      const glow = 0.28 * Math.exp(-(dist * dist) / (2 * (16 * k) ** 2));
-      return 0.36 * Math.pow(1 - d, 2.4) + glow;
-    });
+    this.dolphinSheet.prepare(p, [{ name: 'base' }, { name: 'deep', shift: -1 }]);
+    this.splashSheet.prepare(p);
+    this.gullSheet.prepare(p);
+    this.particleColors = [ramp[7], ramp[6], ramp[5], ramp[4]];
+    this.reflectColor = night ? ramp[4] : ramp[6];
+    this.starColors = [ramp[3], ramp[5], ramp[7]];
+    this.fishColor = ramp[2];
 
-    // --- cloud bands (two depths), lit from the sun side
-    this.px = new Parallax(WW);
-    this.clouds = [];
-    this.cloudY = [];
-    for (const [layer, factor, bands, yFrac] of [
-      [0, 0.03, 3, 0.18],
-      [1, 0.07, 3, 0.48],
-    ] as [number, number, number, number][]) {
-      const tw = WW * 2, th = Math.round(skyH * 0.42);
-      const thick = periodicNoise(tw, 11 + layer * 7, [[5, 1], [11, 0.6], [23, 0.35]]);
-      const wob = periodicNoise(tw, 3 + layer, [[3, 1], [7, 0.4]]);
-      const rows = Array.from({ length: bands }, (_, b) => (th * (b + 0.7)) / (bands + 0.6));
-      const l = bakeTone(tw, th, p, (x, y) => {
-        for (let b = 0; b < bands; b++) {
-          const half = (thick((x + b * 97) % tw) * 0.5 + 0.35) * (4 + layer * 3) * k;
-          if (half <= 0.6) continue;
-          const cy = rows[b] + wob(x) * 3 * k;
-          const v = (y - cy) / half; // -1 top … 1 bottom
-          if (Math.abs(v) <= 1) {
-            if (night) return v < -0.5 ? 0.38 : 0.12;
-            const sunward = 1 - Math.min(1, Math.abs(x % WW - this.sunX) / (WW * 0.6));
-            return v < -0.5 ? 0.88 : v < 0.1 ? 0.3 + 0.3 * sunward : 0.04;
+    const k = this.k;
+    const u = (v: number) => Math.max(1, Math.round(v * k));
+
+    // Sky: black with dithered glow bands above the horizon.
+    this.sky = makeLayer(W, o.horizonY);
+    const s = this.sky.ctx;
+    s.fillStyle = '#000';
+    s.fillRect(0, 0, W, o.horizonY);
+    ditherGradient(s, 0, W, o.horizonY - u(24), o.horizonY - u(8), null, ramp[0]);
+    ditherGradient(s, 0, W, o.horizonY - u(8), o.horizonY, ramp[0], night ? ramp[1] : ramp[2]);
+
+    // Sun (striped, setting, dithered top→bottom) or moon, with a baked glow.
+    if (!night) {
+      const R = u(16);
+      this.sunOrMoon = bakeGlow(R * 2, R * 2, u(6), (g) => {
+        for (let y = 0; y < R * 2; y++) {
+          const dy = y + 0.5 - R;
+          const half = Math.sqrt(Math.max(0, R * R - dy * dy));
+          // horizontal cut-out stripes that thicken toward the bottom
+          const kk = (y - R * 0.5) / (R * 1.2);
+          if (kk > 0 && y % 4 < 1 + kk * 2.6) continue;
+          const lvl = 7 - (y / (R * 2)) * 2.4;
+          for (let x = Math.round(R - half); x < Math.round(R + half); x++) {
+            g.fillStyle = ramp[dither(x, y, lvl - Math.floor(lvl)) ? Math.ceil(lvl) : Math.floor(lvl)];
+            g.fillRect(x, y, 1, 1);
           }
         }
-        return -1;
-      });
-      this.clouds.push(this.px.add({ image: l.canvas as never, y: 0, factor, drift: (layer + 1) * 1.2 * k }));
-      this.cloudY.push(Math.round(skyH * yFrac - th / 2));
+      }, ramp[4], u(5), 0.8);
+    } else {
+      const R = u(6);
+      this.sunOrMoon = bakeGlow(R * 2, R * 2, u(5), (g, pass) => {
+        for (let y = 0; y < R * 2; y++) {
+          const dy = y + 0.5 - R;
+          const half = Math.sqrt(Math.max(0, R * R - dy * dy));
+          for (let x = Math.round(R - half); x < Math.round(R + half); x++) {
+            // terminator shading + a few dithered maria
+            const shade = pass === 'core' ? 6 - Math.max(0, (x - R * 1.2) / R) * 3 - (((x * 7 + y * 13) % 11) < 3 ? 1.2 : 0) : 6;
+            g.fillStyle = ramp[Math.max(3, Math.min(7, dither(x, y, shade % 1) ? Math.ceil(shade) : Math.floor(shade)))];
+            g.fillRect(x, y, 1, 1);
+          }
+        }
+      }, ramp[3], u(4), 0.7);
     }
 
-    // --- headland + islands on the horizon (dark silhouettes, lit rim)
+    // Parallax tiles
+    this.px = new Parallax(W);
+    this.L = {};
+    // clouds: long horizontal streaks, the 80s/90s way
     {
-      const tw = WW * 3, th = Math.round(16 * k);
-      const hill = periodicNoise(tw, 5, [[2, 1], [5, 0.5], [13, 0.25], [29, 0.12]]);
-      const heights = new Float32Array(tw);
-      for (let x = 0; x < tw; x++) heights[x] = Math.max(0, (hill(x) - 0.2) * 1.4) * th;
-      const l = bakeTone(tw, th, p, (x, y) => {
-        const h = heights[x];
-        const top = th - h;
-        if (h < 1 || y < top) return -1;
-        if (y - top < 1.2) return night ? 0.4 : 0.75; // lit ridge line
-        return night ? 0.05 : 0.18;
-      });
-      this.headland = this.px.add({ image: l.canvas as never, y: 0, factor: 0.025 });
+      const tw = u(480), th = u(32);
+      const l = makeLayer(tw, th);
+      const n = night ? 6 : 10;
+      for (let i = 0; i < n; i++) {
+        const cx = rng.range(0, tw), cy = rng.range(2, th - 3), len = rng.range(20, 70) * k;
+        for (let kk = 0; kk < 3; kk++) {
+          const w = len * (1 - kk * 0.28), y = Math.round(cy + kk * u(2));
+          for (const off of [0, -tw, tw]) {
+            const x0 = Math.round(cx - w / 2 + kk * u(4) + off);
+            for (let x = x0; x < x0 + w; x++) {
+              // dithered ends so streaks fade out
+              const edge = Math.min(x - x0, x0 + w - x) / (w * 0.25);
+              if (!dither(x, y, Math.min(1, edge))) continue;
+              l.ctx.fillStyle = night ? ramp[1] : kk === 0 ? ramp[3] : ramp[2];
+              l.ctx.fillRect(x, y, 1, 1);
+            }
+          }
+        }
+      }
+      this.L.clouds = this.px.add({ image: l.canvas as never, y: u(5), factor: 0.05, drift: 1.5 * k });
+    }
+    // islands on the horizon, dither-shaded
+    {
+      const tw = u(640), th = u(17);
+      const l = makeLayer(tw, th);
+      const hill = periodicNoise(tw, 3, [[3, 1], [7, 0.5], [17, 0.25]]);
+      for (let x = 0; x < tw; x++) {
+        const v = hill(x);
+        const h = v > 0.15 ? Math.round((v - 0.15) * 17 * k) : 0;
+        for (let y = th - h; y < th; y++) {
+          const t = (y - (th - h)) / Math.max(1, h);
+          l.ctx.fillStyle = y === th - h && !night ? ramp[2] : dither(x, y, 1 - t) && !night ? ramp[2] : ramp[1];
+          l.ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      this.L.islands = this.px.add({ image: l.canvas as never, y: o.horizonY - th, factor: 0.09 });
     }
 
-    // --- sea: one pre-baked strip per row below the horizon; rows scroll at
-    //     perspective speeds at draw time (row-scroll, no per-frame pixels)
-    const rows = (this.seaRows = this.WH - (this.baseHorizon - this.bobPx));
-    const tw = (this.seaTW = WW * 2);
-    this.rowSpeed = new Float32Array(rows);
-    const rowWave: { cyc: number; ph: number; cyc2: number; ph2: number; j: number; h: number }[] = [];
-    // Rows are grouped into perspective bands (taller up close). A band shares
-    // wavelength, phase and scroll speed, so crests read as flat horizontal
-    // streaks instead of moiré ribs from neighbouring rows drifting apart.
-    let band = 0;
-    let bandStart = 0;
-    let bandH = 1;
-    for (let rr = 0; rr < rows; rr++) {
-      if (rr - bandStart >= bandH) {
-        band++;
-        bandStart = rr;
-        bandH = Math.max(1, Math.round((1 + 7 * Math.pow(rr / rows, 1.3)) * (0.7 + 0.6 * hash(band + 77))));
-      }
-      const pb = (bandStart + bandH / 2) / rows; // band depth 0 far … 1 near
-      const wavelength = (16 + 80 * Math.pow(pb, 1.4)) * k * (0.8 + 0.4 * hash(band + 313));
-      rowWave.push({
-        cyc: Math.max(2, Math.round(tw / wavelength)),
-        ph: hash(band) * Math.PI * 2,
-        cyc2: Math.max(3, Math.round((tw / wavelength) * 2.7)),
-        ph2: hash(band + 991) * Math.PI * 2,
-        j: rr - bandStart,
-        h: bandH,
-      });
-      this.rowSpeed[rr] = 0.04 + 0.96 * Math.pow(pb, 1.1);
+    // Far sea band (static): perspective wave lines, denser toward the viewer.
+    const bandH = o.surfaceY - o.horizonY;
+    this.farSea = makeLayer(W, bandH);
+    {
+      const g = this.farSea.ctx;
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, W, bandH);
+      ditherGradient(g, 0, W, 0, bandH, ramp[0], ramp[1], 1.6);
+      g.fillStyle = ramp[2];
+      g.fillRect(0, 0, W, 1);
     }
-    this.sea = bakeTone(tw, rows, p, (x, y) => {
-      const pz = y / rows;
-      const wv = rowWave[y];
-      const a = (x / tw) * Math.PI * 2;
-      const w = 0.75 * Math.sin(a * wv.cyc + wv.ph) + 0.25 * Math.sin(a * wv.cyc2 + wv.ph2);
-      // Each band is one swell: a lit dash along its top row where the crest
-      // catches the sky, a black shadow line under it, flat water elsewhere.
-      const top = wv.j === 0;
-      const under = wv.j === Math.min(wv.h - 1, 1 + Math.floor(wv.h * 0.4));
-      if (night) {
-        const base = 0.2 - 0.12 * pz;
-        if (top && w > 0.55) return 0.6;
-        if (under && w > 0.35) return 0;
-        return base;
+    // shimmering dashes, two speeds
+    for (const [i, factor, color] of [[0, 0.22, ramp[2]], [1, 0.4, ramp[4]]] as [number, number, string][]) {
+      const tw = u(160);
+      const l = makeLayer(tw, bandH);
+      for (let n = 0; n < 40; n++) {
+        const y = Math.floor(Math.pow(rng.next(), 0.7) * (bandH - 1)) + 1;
+        const w = 1 + Math.round((y / bandH) * rng.range(1, 5) * k);
+        l.ctx.fillStyle = color;
+        const x = Math.round(rng.range(0, tw));
+        l.ctx.fillRect(x, y, w, 1);
+        if (x + w > tw) l.ctx.fillRect(x - tw, y, w, 1);
       }
-      // reflects the bright sky near the horizon, darker up close
-      const base = 0.55 - 0.5 * Math.pow(pz, 0.45);
-      if (top && w > 0.45 - 0.2 * pz) return w > 0.75 ? 1 : 0.8;
-      if (under && w > 0.2) return 0;
-      if (wv.j === wv.h - 1 && w < -0.5) return Math.max(0, base - 0.3);
-      return base;
-    });
+      this.L['shimmer' + i] = this.px.add({ image: l.canvas as never, y: o.horizonY, factor });
+    }
+
+    // Underwater (static): dithered fade from the surface + faint light shafts.
+    const uwH = H - o.surfaceY;
+    this.underwater = makeLayer(W, uwH);
+    {
+      const g = this.underwater.ctx;
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, W, uwH);
+      ditherGradient(g, 0, W, 0, u(8), ramp[1], '#000', 0.8);
+      const img = new ImageData(W, uwH);
+      const d = img.data;
+      const sh = parseColor(ramp[0]);
+      const period = 45 * k;
+      for (let y = 2; y < uwH; y++)
+        for (let x = 0; x < W; x++) {
+          const uu = ((x + y * 0.55) % period) / period;
+          const inShaft = Math.sin(uu * Math.PI) ** 6 * (1 - y / uwH);
+          if (inShaft > 0.05 && dither(x, y, inShaft * 0.9)) {
+            const o4 = (y * W + x) * 4;
+            d[o4] = sh[0];
+            d[o4 + 1] = sh[1];
+            d[o4 + 2] = sh[2];
+            d[o4 + 3] = 255;
+          }
+        }
+      blitImageData(g, img, 0, 0);
+    }
+    // seabed far: dithered rocks + kelp
+    {
+      const tw = u(480), th = u(23);
+      const l = makeLayer(tw, th);
+      const rock = periodicNoise(tw, 9, [[5, 1], [13, 0.6], [31, 0.3]]);
+      for (let x = 0; x < tw; x++) {
+        const h = Math.round((4 + rock(x) * 3.5) * k);
+        for (let y = th - h; y < th; y++) {
+          l.ctx.fillStyle = dither(x, y, 0.35) ? ramp[2] : ramp[1];
+          l.ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      for (let n = 0; n < 22; n++) {
+        const x0 = rng.range(0, tw), h = rng.range(7, 19) * k, ph = rng.range(0, 6);
+        l.ctx.fillStyle = rng.chance(0.5) ? ramp[1] : ramp[2];
+        for (let y = 0; y < h; y++) {
+          const x = Math.round(x0 + Math.sin(y * 0.5 / k + ph) * k);
+          l.ctx.fillRect(((x % tw) + tw) % tw, th - u(3) - y, 1, 1);
+        }
+      }
+      this.L.seabedFar = this.px.add({ image: l.canvas as never, y: H - th, factor: 0.4 });
+    }
+    // surface strips (back = dim + slower, front = bright crest with foam)
+    const strip = (tw: number, th: number, crestY: number, amp: number, seed: number, crest: string, foam: string | null, under: string) => {
+      const l = makeLayer(tw, th);
+      const wave = periodicNoise(tw, seed, [[4, 1], [9, 0.45], [20, 0.2]]);
+      for (let x = 0; x < tw; x++) {
+        const y = Math.round(crestY + wave(x) * amp);
+        l.ctx.fillStyle = under;
+        for (let kk = 1; kk < 4; kk++) if (dither(x, y + kk, 1 - (kk - 1) / 3)) l.ctx.fillRect(x, y + kk, 1, 1);
+        l.ctx.fillStyle = crest;
+        l.ctx.fillRect(x, y, 1, 1);
+        if (foam && wave(x) < -0.5) {
+          l.ctx.fillStyle = foam;
+          l.ctx.fillRect(x, y - 1, 1, 1);
+        }
+      }
+      return l;
+    };
+    this.L.surfaceBack = this.px.add({ image: strip(u(160), u(8), u(3), 1.5 * k, 21, ramp[3], null, ramp[1]).canvas as never, y: o.surfaceY - u(4), factor: 0.7, bobAmp: 0.4 * k, bobHz: 0.35 });
+    this.L.surfaceFront = this.px.add({ image: strip(u(160), u(8), u(3), 1.8 * k, 33, ramp[5], ramp[7], ramp[2]).canvas as never, y: o.surfaceY - u(3), factor: 1, bobAmp: 0.5 * k, bobHz: 0.27 });
+    // near seabed silhouette (foreground)
+    {
+      const tw = u(640), th = u(10);
+      const l = makeLayer(tw, th);
+      const rock = periodicNoise(tw, 41, [[6, 1], [19, 0.5], [43, 0.25]]);
+      for (let x = 0; x < tw; x++) {
+        const h = Math.max(0, Math.round((2.5 + rock(x) * 5) * k));
+        l.ctx.fillStyle = ramp[0];
+        l.ctx.fillRect(x, th - h, 1, h);
+        if (h > 1) {
+          l.ctx.fillStyle = ramp[1];
+          l.ctx.fillRect(x, th - h, 1, 1);
+        }
+      }
+      this.L.seabedNear = this.px.add({ image: l.canvas as never, y: H - th, factor: 1.15 });
+    }
   }
 
   // ------------------------------------------------------------------ update
-  private leap(d: Dolphin, big: boolean) {
+  private startLeap(d: Dolphin) {
     const o = this.o;
-    const k = this.k;
-    const r = this.rng;
-    const g = o.gravity * k * (d.far ? 0.6 : 1);
-    const range = big ? (d.far ? o.farLeap : o.nearLeap) : o.porpoise;
-    const h = r.range(range[0], range[1]) * k * (d.far && !big ? 0.6 : 1);
-    const water = this.waterline(d.far, this.horizonY);
-    d.y = water + (d.far ? 3 : 6) * k;
-    d.vy = -Math.sqrt(2 * g * (h + (d.y - water)));
-    d.air = true;
+    const apex = o.surfaceY - this.rng.range(o.leapHeight[0], o.leapHeight[1]);
+    d.vy = -Math.sqrt(2 * o.gravity * Math.max(10, d.y - apex));
+    d.state = DState.Air;
+    d.cooldown = o.dolphinCooldown + this.rng.range(0, 1.5);
     d.wasAbove = false;
-    d.cooldown = big ? o.dolphinCooldown + r.range(0, 1.5) : 0.6;
-    if (big) {
-      this.sinceLeap = 0;
-      this.globalCd = o.globalCooldown;
-    }
+    this.sinceLeap = 0;
+    this.globalCd = o.globalCooldown;
   }
 
-  private tryBigLeap(pair: boolean) {
-    const ready = this.dolphins.filter((d) => !d.air && d.cooldown <= 0);
+  private tryLeap(force: boolean) {
+    const ready = this.dolphins.filter((d) => d.state === DState.Swim && d.cooldown <= 0);
     if (!ready.length) return;
     const a = this.rng.pick(ready);
-    this.leap(a, true);
-    if (pair) {
-      const b = ready.find((d) => d !== a && d.far === a.far);
-      if (b) {
-        this.leap(b, true);
-        b.vy = a.vy * this.rng.range(0.95, 1.02);
-      }
+    this.startLeap(a);
+    if (ready.length > 1 && (force || this.rng.chance(this.o.pairChance))) {
+      const b = ready.filter((d) => d !== a).sort((p, q) => Math.abs(p.homeX - a.homeX) - Math.abs(q.homeX - a.homeX))[0];
+      b.y = Math.max(b.y, a.y); // fly in formation
+      this.startLeap(b);
+      b.vy = a.vy * this.rng.range(0.94, 1.02);
     }
   }
 
-  private splash(x: number, far: boolean, big: boolean) {
+  private splashAt(x: number, big: boolean) {
     const r = this.rng;
-    const k = this.k * (far ? 0.55 : 1);
-    const water = this.waterline(far, this.horizonY);
-    const n = big ? 16 : 6;
-    for (let i = 0; i < n; i++)
+    const n = big ? 16 : 7;
+    for (let i = 0; i < n; i++) {
       this.particles.spawn({
-        x: x + r.range(-4, 4) * k,
-        y: water - 1,
-        vx: r.range(-22, 22) * k,
-        vy: -r.range(big ? 30 : 12, big ? 80 : 40) * k,
-        gravity: this.o.gravity * k * 1.3,
-        life: 1.6,
+        x: x + r.range(-3, 3) * this.k,
+        y: this.o.surfaceY - 1,
+        vx: r.range(-20, 20) * this.k,
+        vy: -r.range(big ? 30 : 15, big ? 75 : 45) * this.k,
+        gravity: this.o.gravity * 1.2,
+        life: 1.5,
         size: 1,
-        color: r.chance(0.7) ? 3 : 2,
-        kind: far ? FAR_DROP : NEAR_DROP,
+        color: r.int(0, 2),
+        kind: DROPLET,
       });
-    if (big && !far) {
+    }
+    if (big) {
       const s = this.splashes.find((q) => !q.active);
       if (s) {
         s.active = true;
         s.x = x;
-        s.far = far;
         s.anim.time = 0;
       }
+      for (let i = 0; i < 8; i++) this.spawnBubble(x + r.range(-4, 4) * this.k, this.o.surfaceY + r.range(2, 10) * this.k, true);
     }
+  }
+
+  private spawnBubble(x: number, y: number, big = false) {
+    const r = this.rng;
+    this.particles.spawn({
+      x,
+      y,
+      vx: r.range(-3, 3) * this.k,
+      vy: -r.range(7, 15) * this.k,
+      drag: 0.3,
+      life: 4,
+      size: 1,
+      color: big ? 2 : 3,
+      kind: BUBBLE,
+    });
   }
 
   update(dt: number, ctx: SceneContext) {
     const o = this.o;
-    const k = this.k;
     const r = this.rng;
     this.t += dt;
-    const t = this.t;
+    const scroll = o.cameraSpeed * dt;
+    this.px.update(dt, o.cameraSpeed);
 
-    // camera: travel, beat surge, bob (even px steps), roll (in render)
-    if (ctx.audio.beat) this.surge = Math.max(this.surge, 0.5 + ctx.audio.beatStrength * 0.5);
-    this.surge *= Math.exp(-dt / 0.6);
-    const speed = o.camSpeed * k * (1 + this.surge * o.beatSurge);
-    this.camX += speed * dt;
-    this.px.update(dt, speed);
-    const bob = Math.round((Math.sin((t * Math.PI * 2) / o.bobPeriod) * this.bobPx) / 2) * 2;
-    this.horizonY = this.baseHorizon + bob;
-
-    // big leaps on the beat; porpoising all the time
+    // leap triggers: on the beat, plus a fallback so silence still has life
     this.sinceLeap += dt;
     this.globalCd -= dt;
     if (this.globalCd <= 0) {
-      if (ctx.audio.beat && r.chance(o.leapChanceOnBeat * (0.6 + ctx.audio.beatStrength))) this.tryBigLeap(r.chance(0.35));
-      else if (this.sinceLeap > o.maxQuiet) this.tryBigLeap(true);
+      if (ctx.audio.beat && r.chance(o.leapChanceOnBeat * (0.6 + ctx.audio.beatStrength))) this.tryLeap(false);
+      else if (this.sinceLeap > o.maxQuiet) this.tryLeap(true);
     }
 
     for (const d of this.dolphins) {
       d.cooldown -= dt;
-      const water = this.waterline(d.far, this.horizonY);
-      if (!d.air) {
-        // under water: drift around home, wait for the next surfacing
-        d.x += (d.homeX + Math.sin(t * 0.25 + d.phase) * 14 * k - d.x) * Math.min(1, dt * 0.8);
-        d.y = water + 8 * k;
-        if ((d.nextHop -= dt) <= 0 && d.cooldown <= 0) {
-          this.leap(d, false);
-          d.nextHop = r.range(1.2, 3.5);
+      const wasAbove = d.y < o.surfaceY;
+      switch (d.state) {
+        case DState.Swim: {
+          const target = d.depth + Math.sin(this.t * 0.8 + d.phase) * 2 * this.k;
+          d.y += (target - d.y) * Math.min(1, dt * 2);
+          d.x += (d.homeX + Math.sin(this.t * 0.21 + d.phase) * 9 * this.k - d.x) * Math.min(1, dt * 1.5);
+          d.anim.update(dt);
+          break;
         }
-        continue;
+        case DState.Air:
+          d.vy += o.gravity * dt;
+          d.y += d.vy * dt;
+          d.x += 5 * this.k * dt;
+          if (d.vy > 0 && d.y > o.surfaceY + 3 * this.k) d.state = DState.Recover;
+          break;
+        case DState.Recover: {
+          // water drag + buoyancy spring back to cruising depth
+          d.vy *= Math.exp(-dt * 3.2);
+          d.vy += (d.depth - d.y) * 5 * dt;
+          d.y += d.vy * dt;
+          d.x += (d.homeX - d.x) * Math.min(1, dt * 0.8);
+          if (Math.abs(d.vy) < 7 * this.k && Math.abs(d.y - d.depth) < 2.5 * this.k) {
+            d.state = DState.Swim;
+            d.anim.play(this.dolphinSheet.anim('swim'));
+          }
+          break;
+        }
       }
-      const g = o.gravity * k * (d.far ? 0.6 : 1);
-      d.vy += g * dt;
-      d.y += d.vy * dt;
-      d.x += (d.far ? 7 : 14) * k * dt;
-      const above = d.y < water;
-      if (above !== d.wasAbove) {
-        const big = Math.abs(d.vy) > 40 * k * (d.far ? 0.6 : 1);
-        this.splash(d.x + (above ? 2 : -3) * k * (d.far ? 0.5 : 1), d.far, !above && big);
-        d.wasAbove = above;
+      const above = d.y < o.surfaceY;
+      if (above !== wasAbove) this.splashAt(d.x + (above ? 3 : -2) * this.k, !above);
+      if (!above && (d.bubbleT -= dt) <= 0) {
+        d.bubbleT = r.range(o.bubbleInterval[0], o.bubbleInterval[1]);
+        this.spawnBubble(d.x + 2 * this.k, d.y - 2 * this.k);
       }
-      if (d.vy > 0 && d.y > water + (d.far ? 4 : 9) * k) d.air = false;
     }
 
-    // droplets fall back into their own waterline; everything rides the swell
+    // particles: droplets die in the water, bubbles pop at the surface
     const P = this.particles;
-    P.update(dt, 0);
-    const nearW = this.waterline(false, this.horizonY);
-    const farW = this.waterline(true, this.horizonY);
+    P.update(dt, scroll);
     for (let i = 0; i < P.capacity; i++) {
-      if (!P.alive[i] || P.vy[i] <= 0) continue;
-      if (P.y[i] > (P.kind[i] === FAR_DROP ? farW : nearW)) P.kill(i);
+      if (!P.alive[i]) continue;
+      if (P.kind[i] === DROPLET && P.vy[i] > 0 && P.y[i] > o.surfaceY) P.kill(i);
+      else if (P.kind[i] === BUBBLE) {
+        P.x[i] += Math.sin(P.age[i] * 7 + i) * 0.12 * this.k;
+        if (P.y[i] < o.surfaceY + 1) P.kill(i);
+      }
     }
     for (const s of this.splashes) {
       if (!s.active) continue;
+      s.x -= scroll;
       s.anim.update(dt);
       if (s.anim.done) s.active = false;
     }
     if (!this.night) {
-      for (const g of this.gulls) {
-        g.anim.update(dt);
-        g.x += g.vx * dt;
-        if (g.x < -10 * k) g.x = this.WW + 8 * k;
-        if (g.x > this.WW + 10 * k) g.x = -8 * k;
+      for (const gl of this.gulls) {
+        gl.anim.update(dt);
+        if (gl.wait > 0) {
+          gl.wait -= dt;
+          continue;
+        }
+        gl.x += gl.vx * dt;
+        if (gl.x < -10 * this.k) {
+          gl.x = this.W + 10 * this.k;
+          gl.y = r.range(12, 32) * this.k;
+          gl.vx = -r.range(5, 12) * this.k;
+          gl.wait = r.range(2, 10);
+        }
       }
     }
   }
@@ -478,86 +566,86 @@ class DolphinsScene implements Scene {
   // ------------------------------------------------------------------ render
   render(g: CanvasRenderingContext2D) {
     const o = this.o;
-    const k = this.k;
-    const w = this.world.ctx;
-    const WW = this.WW;
-    const hy = this.horizonY;
+    const W = this.W;
     const t = this.t;
+    const px = this.px;
+    const L = this.L;
 
-    // 1. sky (horizon-anchored), clouds, headland
-    w.drawImage(this.sky.canvas as CanvasImageSource, 0, hy - this.skyH);
-    if (hy - this.skyH > 0) {
-      w.fillStyle = '#000';
-      w.fillRect(0, 0, WW, hy - this.skyH);
+    g.drawImage(this.sky.canvas as CanvasImageSource, 0, 0);
+    if (this.night) this.renderStars(g);
+    const sm = this.sunOrMoon.canvas as CanvasImageSource & { width: number; height: number };
+    const sunX = Math.round(W * o.sunX - sm.width / 2);
+    const sunY = this.night ? 6 * this.k : o.horizonY - sm.height / 2 - 2 * this.k; // partly set below the horizon
+    g.drawImage(sm, sunX, Math.round(sunY));
+    px.draw(g, L.clouds);
+    px.draw(g, L.islands);
+    g.drawImage(this.farSea.canvas as CanvasImageSource, 0, o.horizonY);
+    px.draw(g, L.shimmer0);
+    px.draw(g, L.shimmer1);
+    // sun/moon reflection column
+    g.fillStyle = this.reflectColor;
+    const cx = W * o.sunX;
+    const bandH = o.surfaceY - o.horizonY;
+    for (let y = 2; y < bandH - 1; y += 2) {
+      const w = (2 + y * 0.9) * (0.55 + 0.45 * Math.sin(t * 2.3 + y * 1.7));
+      g.fillRect(Math.round(cx - w / 2 + Math.sin(t * 1.1 + y)), o.horizonY + y, Math.round(w), 1);
     }
-    for (let i = 0; i < this.clouds.length; i++) {
-      this.clouds[i].y = hy - this.skyH + this.cloudY[i];
-      this.px.draw(w, this.clouds[i]);
+    g.drawImage(this.underwater.canvas as CanvasImageSource, 0, o.surfaceY);
+    px.draw(g, L.seabedFar);
+    this.renderFish(g);
+    px.draw(g, L.surfaceBack);
+    this.particles.render(g, this.particleColors, BUBBLE);
+
+    const sheet = this.dolphinSheet;
+    const swim = sheet.anim('swim');
+    const leap = sheet.anim('leap');
+    for (const d of this.dolphins) {
+      let anim = swim;
+      let frame = d.anim.frame;
+      if (d.state !== DState.Swim) {
+        anim = leap;
+        const deg = (Math.atan2(d.vy, o.leapVisualSpeed) * 180) / Math.PI;
+        frame = sheet.frameForAngle(leap, Math.max(-60, Math.min(60, deg)));
+      }
+      const top = d.y - sheet.manifest.anchor[1];
+      if (top >= o.surfaceY) sheet.draw(g, anim, frame, d.x, d.y, 'deep');
+      else if (top + sheet.frameH <= o.surfaceY) sheet.draw(g, anim, frame, d.x, d.y, 'base');
+      else sheet.drawSplit(g, anim, frame, d.x, d.y, o.surfaceY, 'base', 'deep');
     }
+
+    px.draw(g, L.surfaceFront);
+    px.draw(g, L.seabedNear);
+    const burst = this.splashSheet.anim('burst');
+    for (const s of this.splashes) if (s.active) this.splashSheet.draw(g, burst, s.anim.frame, s.x, o.surfaceY);
+    this.particles.render(g, this.particleColors, DROPLET);
     if (!this.night) {
       const flap = this.gullSheet.anim('flap');
-      for (const gl of this.gulls)
-        this.gullSheet.draw(w, flap, gl.anim.frame, gl.x, hy - this.skyH + gl.y + Math.sin(t * 1.4 + gl.x * 0.05) * 1.5 * k, 'base', gl.vx < 0);
+      for (const gl of this.gulls) if (gl.wait <= 0) this.gullSheet.draw(g, flap, gl.anim.frame, gl.x, gl.y + Math.sin(t * 1.3 + gl.y) * 1.5 * this.k, 'base', true);
     }
-    this.headland.y = hy - this.headland.image.height;
-    this.px.draw(w, this.headland);
+  }
 
-    // 2. sea: row-scroll at perspective speeds
-    const sea = this.sea.canvas as CanvasImageSource;
-    const tw = this.seaTW;
-    const rows = Math.min(this.seaRows, this.WH - hy);
-    for (let rr = 0; rr < rows; rr++) {
-      const off = (((this.camX * this.rowSpeed[rr]) % tw) + tw) % tw | 0;
-      const y = hy + rr;
-      const first = tw - off;
-      w.drawImage(sea, off, rr, Math.min(first, WW), 1, 0, y, Math.min(first, WW), 1);
-      if (first < WW) w.drawImage(sea, 0, rr, WW - first, 1, first, y, WW - first, 1);
+  private renderStars(g: CanvasRenderingContext2D) {
+    const s = this.stars;
+    const t = this.t;
+    for (let i = 0; i < s.length; i += 4) {
+      const tw = Math.sin(t * s[i + 3] + s[i + 2]);
+      g.fillStyle = this.starColors[tw > 0.8 ? 2 : tw > -0.2 ? 1 : 0];
+      g.fillRect(s[i] | 0, s[i + 1] | 0, 1, 1);
     }
+  }
 
-    // 3. sun/moon glitter column: fresh random dashes every frame
-    let s = (this.seed = (this.seed * 1103515245 + 12345) >>> 0);
-    const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-    const glitterRows = (this.WH - hy) * (this.night ? 0.45 : 0.62);
-    for (let i = 0; i < o.glitter; i++) {
-      const rr = Math.floor(Math.pow(rnd(), 1.4) * glitterRows) + 1;
-      const pz = rr / (this.WH - hy);
-      const spread = (4 + 40 * pz) * k * (this.night ? 0.6 : 1);
-      const x = this.sunX + (rnd() - 0.5) * 2 * spread * (0.4 + 0.6 * rnd());
-      const len = 1 + Math.floor(rnd() * (1 + 5 * pz) * k);
-      w.fillStyle = this.tones[rnd() < 0.7 ? 3 : 2];
-      w.fillRect(Math.round(x), hy + rr, len, 1);
+  private renderFish(g: CanvasRenderingContext2D) {
+    const t = this.t;
+    const span = this.W + 160;
+    const cx = this.W + 80 - ((t * 8 * this.k) % span);
+    const cy = this.H * 0.76 + Math.sin(t * 0.4) * 5 * this.k;
+    g.fillStyle = this.fishColor;
+    const f = this.fish;
+    for (let i = 0; i < f.length; i += 3) {
+      const x = cx + f[i] + Math.sin(t * 1.7 + f[i + 2]) * this.k;
+      const y = cy + f[i + 1] + Math.sin(t * 2.3 + f[i + 2]) * 0.7 * this.k;
+      g.fillRect(Math.round(x), Math.round(y), 1, 1);
     }
-
-    // 4. dolphins (far, then near), clipped at their waterline
-    for (const far of [true, false]) {
-      const sheet = far ? this.farSheet : this.near;
-      const leap = sheet.anim('leap');
-      const water = this.waterline(far, hy);
-      for (const d of this.dolphins) {
-        if (d.far !== far || !d.air) continue;
-        const deg = (Math.atan2(d.vy, (far ? 30 : 52) * k) * 180) / Math.PI;
-        const frame = sheet.frameForAngle(leap, Math.max(-60, Math.min(60, deg)));
-        sheet.drawAbove(w, leap, frame, d.x, d.y, water);
-      }
-      this.particles.render(w, this.tones, far ? FAR_DROP : NEAR_DROP);
-    }
-    const burst = this.splashSheet.anim('burst');
-    const nearW = this.waterline(false, hy);
-    for (const sp of this.splashes) if (sp.active) this.splashSheet.draw(w, burst, sp.anim.frame, sp.x, nearW);
-
-    // 5. camera roll: one rotated nearest-neighbor blit of the world
-    const roll = (o.roll * Math.sin((t * Math.PI * 2) / o.rollPeriod) + o.roll * 0.25 * Math.sin(t * 1.7)) * (Math.PI / 180);
-    const q = Math.round(roll / 0.004) * 0.004; // tiny steps keep frames stable
-    if (q === 0) {
-      g.drawImage(this.world.canvas as CanvasImageSource, Math.round((this.W - WW) / 2), Math.round((this.H - this.WH) / 2));
-      return;
-    }
-    g.save();
-    g.imageSmoothingEnabled = false;
-    g.translate(this.W / 2, this.H / 2);
-    g.rotate(q);
-    g.drawImage(this.world.canvas as CanvasImageSource, -WW / 2, -this.WH / 2);
-    g.restore();
   }
 
   dispose() {
