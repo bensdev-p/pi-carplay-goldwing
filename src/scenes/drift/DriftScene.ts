@@ -29,7 +29,9 @@ const DEFAULTS = {
   /** Speed range along the track, design px / s. */
   speed: [62, 132] as [number, number],
   /** Max slip angle, degrees. */
-  slipMax: 58,
+  slipMax: 66,
+  /** Slip held even on the straights between corners (degrees): they never stop drifting. */
+  slipMin: 30,
   /** Distance between the cars along the track. */
   gap: [30, 52] as [number, number],
   trees: 90,
@@ -106,7 +108,7 @@ class DriftScene implements Scene {
   private cars: Car[] = [];
   private camX = 0;
   private camY = 0;
-  private smoke = new ParticlePool(320);
+  private smoke = new ParticlePool(900);
   private smokeColors: string[] = [];
   private skidColor = '';
   private order = new Int32Array(64);
@@ -217,14 +219,30 @@ class DriftScene implements Scene {
       for (let j = 1; j <= look; j++) v = Math.min(v, base[(i + j) % n] + j * 1.2 * k);
       this.vProfile[i] = v;
     }
-    // slip: proportional to how hard the corner is, entering a bit early
-    this.slipProfile = new Float32Array(n);
+    // slip: the cars stay sideways the whole lap. Angle = a held base plus
+    // more for tighter corners; direction = the corner they're in, or on a
+    // straight the next corner coming, so they flick across (a feint) before
+    // turning in instead of straightening up.
     const lead = Math.round(16 / DS);
     const sm = (o.slipMax * Math.PI) / 180;
+    const smin = (o.slipMin * Math.PI) / 180;
+    const turn = 0.0025; // curvature (per design px) that counts as a corner
+    const dir = new Float32Array(n);
+    let d = 0;
+    // walk backwards twice round the loop so every straight knows the next corner
+    for (let pass = 0; pass < 2; pass++)
+      for (let i = n - 1; i >= 0; i--) {
+        const c = this.curv[(i + lead) % n] / k;
+        if (Math.abs(c) > turn) d = Math.sign(c);
+        dir[i] = d || 1;
+      }
+    const slipRaw = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const c = this.curv[(i + lead) % n] / k;
-      this.slipProfile[i] = Math.sign(c) * Math.min(sm, Math.abs(c) * 52);
+      const c = Math.abs(this.curv[(i + lead) % n] / k);
+      slipRaw[i] = dir[i] * Math.min(sm, smin + c * 70);
     }
+    // smooth the flicks so the transitions swing rather than snap
+    this.slipProfile = smooth(smooth(slipRaw, Math.round(10 / DS)), Math.round(6 / DS));
   }
 
   private at(s: number) {
@@ -354,7 +372,7 @@ class DriftScene implements Scene {
     this.world.ctx.putImageData(img, 0, 0);
     this.skid = makeLayer(WW, WH);
     this.skidColor = `rgb(${rgb[0][0] * 0.5 | 0},${rgb[0][1] * 0.5 | 0},${rgb[0][2] * 0.5 | 0})`;
-    this.smokeColors = [pal.ramp[6], pal.ramp[5], pal.ramp[4], pal.ramp[3], pal.ramp[2]];
+    this.smokeColors = [pal.ramp[5], pal.ramp[4], pal.ramp[3], pal.ramp[2], pal.ramp[1]];
 
     // props: trees on grass away from the road, lamps, tires
     const xs: number[] = [], ys: number[] = [], kinds: number[] = [], frames: number[] = [];
@@ -482,7 +500,7 @@ class DriftScene implements Scene {
     sk.fillStyle = this.skidColor;
     for (const c of this.cars) {
       const slip = Math.abs(c.slip);
-      if (slip < 0.18) continue;
+      if (slip < 0.12) continue;
       const fx = Math.cos(c.heading), fy = Math.sin(c.heading);
       const rx = -fy, ry = fx;
       for (const side of [-1, 1]) {
@@ -490,7 +508,7 @@ class DriftScene implements Scene {
         const wy = c.gy - fy * 7 * k + ry * side * 4.5 * k;
         if (o.skids) sk.fillRect(wx | 0, (wy * FS) | 0, Math.max(1, k | 0), Math.max(1, k | 0));
         if (o.smoke) {
-          const rate = slip * (c.v / (o.speed[1] * k)) * 26 * (1 + (a.beat ? 1.5 : 0));
+          const rate = (0.4 + slip) * (0.5 + c.v / (o.speed[1] * k)) * 46 * (1 + (a.beat ? 1.2 : 0));
           let nspawn = rate * dt;
           while (nspawn > 0) {
             if (nspawn < 1 && this.rng.next() > nspawn) break;
@@ -500,8 +518,8 @@ class DriftScene implements Scene {
               y: wy * FS,
               vx: -fx * c.v * 0.25 + (this.rng.next() - 0.5) * 14 * k + rx * side * 6 * k,
               vy: (-fy * c.v * 0.25) * FS - (4 + this.rng.next() * 6) * k,
-              life: 0.9 + this.rng.next() * 1.1,
-              drag: 0.85,
+              life: 1.2 + this.rng.next() * 1.6,
+              drag: 0.9,
             });
           }
         }
@@ -592,7 +610,7 @@ class DriftScene implements Scene {
     for (let i = 0; i < S.capacity; i++) {
       if (!S.alive[i]) continue;
       const age = S.age[i] / S.life[i];
-      const size = Math.round((1 + age * 5) * this.k * 0.5) + 1;
+      const size = Math.round((1.5 + age * 9) * this.k * 0.5) + 1;
       const ci = Math.min(cols.length - 1, Math.floor(age * cols.length));
       g.fillStyle = cols[ci];
       const x = Math.round(S.x[i] - vx - size / 2);

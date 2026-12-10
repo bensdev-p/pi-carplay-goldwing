@@ -116,6 +116,12 @@ export class RoadScene implements Scene {
   private bgX = 0;
   private t = 0;
   private sPlayer = 0.01;
+  /** World distance from the camera to the player's bike (the bike is drawn at a fixed screen spot). */
+  private zP = 900;
+  /** Low-passed curvature, so the skyline and racing line move smoothly instead of segment by segment. */
+  private curveSm = 0;
+  private aheadSm = 0;
+  private near: Rider[] = [];
   private riders: Rider[] = [];
   private tmp = { x: 0, y: 0, s: 0 };
   private hud: DotPanel | null = null;
@@ -174,6 +180,7 @@ export class RoadScene implements Scene {
     this.road.drawDistance = 135;
     // scale at which a bike sprite is drawn 1:1: the road row just above the bottom
     this.sPlayer = (this.H - 5 - this.road.horizon) / (this.road.camHeight * (this.W / 2));
+    this.zP = this.road.camDepth / this.sPlayer;
     this.bake(ctx);
     this.v = (cfg.speed[0] + cfg.speed[1]) / 2;
     this.camZ = 0;
@@ -184,7 +191,7 @@ export class RoadScene implements Scene {
     const n = ov.rivals ?? cfg.rivals;
     for (let i = 0; i < n; i++) {
       this.riders.push({
-        z: SEG * (12 + i * 7 + this.rng.next() * 5),
+        z: typeof cfg.line === "number" ? SEG * (12 + i * 7 + this.rng.next() * 5) : this.zP + SEG * ((i - n * 0.45) * 7 + 4),
         x: 0,
         xOff: (this.rng.next() - 0.5) * (typeof cfg.line === 'number' ? 0.3 : 0.7),
         v: this.v,
@@ -452,8 +459,11 @@ export class RoadScene implements Scene {
     const a = ctx.audio;
     this.t += dt;
     const len = this.track.worldLength;
-    const ahead = this.track.curveAt(this.camZ + SEG * 6);
-    const here = this.track.curveAt(this.camZ + SEG * 2);
+    const zP = this.zP;
+    const ahead = this.track.curveAt(this.camZ + zP + SEG * 6);
+    const here = this.track.curveAt(this.camZ + zP + SEG * 1);
+    this.curveSm += (here - this.curveSm) * Math.min(1, dt * 2.5);
+    this.aheadSm += (ahead - this.aheadSm) * Math.min(1, dt * 2.5);
     const energy = Math.min(1, a.level * 1.5);
     const vmax = cfg.speed[0] + (cfg.speed[1] - cfg.speed[0]) * (0.55 + 0.45 * energy);
     const target = vmax * (1 - Math.min(0.6, Math.abs(ahead) * cfg.cornerBrake));
@@ -464,19 +474,20 @@ export class RoadScene implements Scene {
     this.trip += (this.v * dt * cfg.mphPerUnit) / 3600;
 
     // lateral line
-    const lineTarget = cfg.line === 'racing' ? Math.max(-0.65, Math.min(0.65, -ahead * 0.03 + here * 0.05)) : cfg.line;
-    this.px += (lineTarget - this.px) * Math.min(1, dt * 1.2);
+    const lineTarget = cfg.line === 'racing' ? racingLine(this.aheadSm, this.curveSm) : cfg.line;
+    this.px += (lineTarget - this.px) * Math.min(1, dt * 0.9);
     // lean into the curve, stronger with speed
     const maxLean = Math.abs(this.bikeAnim.angles![0]);
-    const leanT = Math.max(-maxLean, Math.min(maxLean, here * this.v * cfg.leanGain));
+    const leanT = Math.max(-maxLean, Math.min(maxLean, this.curveSm * this.v * cfg.leanGain));
     this.lean += (leanT - this.lean) * Math.min(1, dt * 3);
-    // background drifts against the curve
-    this.bgX += here * this.v * dt * 0.0025;
+    // background pans against the curve: the bike's heading turning, so the
+    // rate is curve × speed, scaled to a gentle pan, from the smoothed curve
+    this.bgX += this.curveSm * this.v * dt * 0.00003;
 
     // rivals: breathe around the player's pace, follow their own line, overtake
     for (let ri = 0; ri < this.riders.length; ri++) {
       const r = this.riders[ri];
-      const rc = this.track.curveAt(r.z + SEG * 2);
+      const rc = this.track.curveAt(r.z + SEG * 1);
       const rAhead = this.track.curveAt(r.z + SEG * 6);
       const vBefore = r.v;
       if (typeof cfg.line === 'number') {
@@ -487,22 +498,34 @@ export class RoadScene implements Scene {
         const want = SEG * (11 + ri * 6 + 1.5 * Math.sin(this.t * 0.21 + r.phase));
         r.v = this.v + (want - dz0) * 0.6;
       } else {
-        const pace = r.pace + 0.04 * Math.sin(this.t * 0.37 + r.phase);
-        const rTarget = this.v * pace * (1 - Math.min(0.3, Math.abs(rAhead) * cfg.cornerBrake * 0.5));
-        r.v += (rTarget - r.v) * Math.min(1, dt * 0.8);
+        // same physics as the player, from the rider's own spot on the track:
+        // everyone slows for the same corners, so nobody surges back and forth
+        // rubber band around a slot in the pack (some ahead of the player, some
+        // behind), plus a slow drift, so riders trade places with the player
+        let dzP = r.z - (this.camZ + this.zP);
+        if (dzP < -len / 2) dzP += len;
+        if (dzP > len / 2) dzP -= len;
+        const slot = SEG * ((ri - this.riders.length * 0.45) * 6 + 22 * Math.sin(this.t * (0.07 + ri * 0.011) + r.phase));
+        const band = Math.max(-0.12, Math.min(0.12, (slot - dzP) / (SEG * 40)));
+        const pace = 1 + (r.pace - 1) * 0.3 + band;
+        const rTarget = vmax * pace * (1 - Math.min(0.6, Math.abs(rAhead) * cfg.cornerBrake));
+        r.v += (rTarget - r.v) * Math.min(1, dt * (rTarget < r.v ? 1.6 : 0.6));
       }
       r.brake = r.v < vBefore - 30 * dt ? Math.min(1, r.brake + dt * 5) : Math.max(0, r.brake - dt * 2);
       r.z += r.v * dt;
-      const line = cfg.line === 'racing' ? Math.max(-0.7, Math.min(0.7, -rAhead * 0.03 + rc * 0.05)) : (cfg.line as number);
-      r.x += (line + r.xOff - r.x) * Math.min(1, dt * 1.1);
+      const line = cfg.line === 'racing' ? racingLine(rAhead, rc) : (cfg.line as number);
+      r.x += (line + r.xOff - r.x) * Math.min(1, dt * 0.9);
       r.lean += (Math.max(-maxLean, Math.min(maxLean, rc * r.v * cfg.leanGain)) - r.lean) * Math.min(1, dt * 3);
       // keep the pack in view: respawn ahead when dropped, behind when far gone
       let dz = r.z - this.camZ;
       if (dz < -len / 2) dz += len;
       if (dz > len / 2) dz -= len;
-      if (dz < -SEG * 3) r.z = this.camZ + SEG * (40 + this.rng.next() * 30);
-      else if (dz > SEG * (this.road.drawDistance - 5)) r.z = this.camZ - SEG * 2;
+      if (typeof cfg.line === 'number') {
+        if (dz < -SEG * 3) r.z = this.camZ + SEG * (40 + this.rng.next() * 30);
+        else if (dz > SEG * (this.road.drawDistance - 5)) r.z = this.camZ - SEG * 2;
+      }
     }
+    this.avoid(dt);
 
     // sparks from the player's bike when scraping (floorboards / knee slider)
     const { W, H } = this;
@@ -549,6 +572,37 @@ export class RoadScene implements Scene {
       this.fl[i] -= dt;
       this.fy[i] += 30 * dt; // smoke streams back toward the camera
       this.fx[i] += (this.fx[i] - W / 2) * dt * 0.4;
+    }
+  }
+
+  /**
+   * Keep bikes from riding through each other: anyone alongside or about to
+   * pass another bike (the player included) is pushed out to its side.
+   */
+  private avoid(dt: number) {
+    const len = this.track.worldLength;
+    const SEP = 0.4; // road half-widths between bike centres
+    const WIN = SEG * 2.2; // how far ahead / behind counts as alongside
+    const pz = this.camZ + this.zP;
+    const rs = this.riders;
+    for (let i = 0; i < rs.length; i++) {
+      const r = rs[i];
+      let push = 0;
+      const test = (oz: number, ox: number, tie: number) => {
+        let dz = r.z - oz;
+        dz = ((dz % len) + len * 1.5) % len - len / 2;
+        if (Math.abs(dz) > WIN) return;
+        const dx = r.x - ox;
+        if (Math.abs(dx) >= SEP) return;
+        const side = Math.abs(dx) > 0.02 ? Math.sign(dx) : tie;
+        push += side * (SEP - Math.abs(dx)) * (1 - Math.abs(dz) / WIN);
+      };
+      // the player's bike: also clear the stretch just ahead of it, where a
+      // rider would sit on top of the sprite
+      test(pz + SEG * 1.6, this.px, r.x > 0 ? 1 : -1);
+      test(pz - SEG * 2, this.px, r.x > 0 ? 1 : -1); // coming past from behind, drawn big
+      for (let j = 0; j < rs.length; j++) if (j !== i) test(rs[j].z, rs[j].x, i < j ? -1 : 1);
+      r.x = Math.max(-0.88, Math.min(0.88, r.x + push * Math.min(1, dt * 8)));
     }
   }
 
@@ -646,7 +700,7 @@ export class RoadScene implements Scene {
         let dz = r.z - this.camZ;
         dz = ((dz % len) + len) % len;
         const segI = Math.floor(((this.camZ % SEG) + dz) / SEG);
-        if (segI !== i) continue;
+        if (segI !== i || dz < this.zP) continue; // between camera and player: drawn after the player
         const t = ((this.camZ % SEG) + dz) / SEG - segI;
         road.place(p, t, r.x, out);
         const sc = out.s / this.sPlayer;
@@ -689,6 +743,26 @@ export class RoadScene implements Scene {
     const f = this.bikeSheet.frameForAngle(anim, this.lean);
     this.bikeSheet.drawScaled(g, anim, f, Math.round(pX), H - 4 - buzz, 1);
     if (night) this.additive(g, this.glow, pX + this.lean * 0.6, H - 4 - buzz - 40, this.braking > 0.5 ? 48 : 30, this.braking > 0.5 ? 0.7 : 0.35);
+
+    // riders between the camera and the player (passing alongside): in front of the player, far → near
+    const near = this.near;
+    near.length = 0;
+    for (const r of this.riders) {
+      const dz = (((r.z - this.camZ) % len) + len) % len;
+      if (dz < this.zP && dz > SEG * 0.8) near.push(r);
+    }
+    near.sort((a, b) => ((((b.z - this.camZ) % len) + len) % len) - ((((a.z - this.camZ) % len) + len) % len));
+    for (const r of near) {
+      const dz = (((r.z - this.camZ) % len) + len) % len;
+      const segI = Math.floor(((this.camZ % SEG) + dz) / SEG);
+      if (segI <= 0 || segI >= road.count) continue;
+      const p = road.proj[segI];
+      road.place(p, ((this.camZ % SEG) + dz) / SEG - segI, r.x, out);
+      const sc = out.s / this.sPlayer;
+      if (sc > 1.7) continue;
+      const anim = r.brake > 0.5 ? this.brakeAnim : this.bikeAnim;
+      this.bikeSheet.drawScaled(g, anim, this.bikeSheet.frameForAngle(anim, r.lean), out.x, out.y, sc, H, false, r.variant);
+    }
 
     // sparks: short bright streaks along their velocity
     for (let i = 0; i < SPARKS; i++) {
@@ -755,7 +829,7 @@ export class RoadScene implements Scene {
       let ahead = 0;
       const len = this.track.worldLength;
       for (const r of this.riders) {
-        let dz = r.z - this.camZ;
+        let dz = r.z - this.camZ - this.zP;
         if (dz < -len / 2) dz += len;
         if (dz > len / 2) dz -= len;
         if (dz > 0) ahead++;
@@ -783,6 +857,15 @@ export class RoadScene implements Scene {
   }
 
   dispose() {}
+}
+
+/**
+ * Lateral racing line (road half-widths) from the curve ahead and the curve
+ * here: swing wide before a bend, clip the apex in it. Clamped, and fed
+ * smoothed curves so it doesn't zig-zag segment to segment.
+ */
+function racingLine(ahead: number, here: number) {
+  return Math.max(-0.6, Math.min(0.6, -ahead * 0.022 + here * 0.04));
 }
 
 /** Soft round light sprite (radial falloff, dithered edge), coloured `c`. */
