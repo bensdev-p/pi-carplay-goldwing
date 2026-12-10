@@ -1,0 +1,30 @@
+{
+  "image": "props3d.png",
+  "frameWidth": 48,
+  "frameHeight": 64,
+  "anchor": [
+    24,
+    63
+  ],
+  "palette": "master",
+  "animations": {
+    "prop": {
+      "row": 0,
+      "frames": 10,
+      "fps": 0,
+      "loop": false
+    }
+  },
+  "names": [
+    "pine",
+    "oak",
+    "chevron",
+    "post",
+    "lamp",
+    "rock",
+    "stand",
+    "billboard",
+    "palm",
+    "barrier"
+  ]
+}

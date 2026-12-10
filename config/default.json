@@ -40,7 +40,10 @@
       "clock",
       "marquee",
       "dolphins",
-      "drift"
+      "drift",
+      "baggers",
+      "gp",
+      "touring"
     ],
     "enabled": {
       "boot": true,
@@ -48,7 +51,10 @@
       "clock": true,
       "marquee": true,
       "dolphins": true,
-      "drift": true
+      "drift": true,
+      "baggers": true,
+      "gp": true,
+      "touring": true
     },
     "startScene": "boot",
     "overrides": {}

@@ -1,9 +1,11 @@
 {
   "sheets": [
     "beam",
+    "bikes",
     "car",
     "dolphin",
     "gull",
+    "props3d",
     "roadside",
     "splash"
   ]

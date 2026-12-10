@@ -153,6 +153,48 @@ export class SpriteSheet {
     if (cut < fh) g.drawImage(this.img(below), sx, sy + cut, fw, fh - cut, dx, dy + cut, fw, fh - cut);
   }
 
+  /**
+   * Draw a frame scaled (nearest-neighbour), anchored at (x, y). Rows below
+   * `clipY` are cut off (for things hidden behind a hill crest). For the
+   * pseudo-3D road: sprites shrink with distance.
+   */
+  drawScaled(
+    g: CanvasRenderingContext2D,
+    anim: SpriteAnimation,
+    frame: number,
+    x: number,
+    y: number,
+    scale: number,
+    clipY = Infinity,
+    flipX = false,
+    variant = 'base',
+  ) {
+    const { frameWidth: fw, frameHeight: fh, anchor } = this.manifest;
+    const dw = fw * scale;
+    const dh = fh * scale;
+    if (dw < 1 || dh < 1) return;
+    const dx = x - anchor[0] * scale;
+    const dy = y - anchor[1] * scale;
+    let sh = fh;
+    let h = dh;
+    if (dy + dh > clipY) {
+      h = clipY - dy;
+      if (h <= 0) return;
+      sh = Math.max(1, Math.round((h / dh) * fh));
+    }
+    const f = Math.min(anim.frames - 1, Math.max(0, frame | 0));
+    const img = this.img(variant);
+    if (!flipX) {
+      g.drawImage(img, f * fw, anim.row * fh, fw, sh, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(h));
+    } else {
+      g.save();
+      g.translate(Math.round(x), 0);
+      g.scale(-1, 1);
+      g.drawImage(img, f * fw, anim.row * fh, fw, sh, Math.round(-anchor[0] * scale), Math.round(dy), Math.round(dw), Math.round(h));
+      g.restore();
+    }
+  }
+
   /** Index of the frame whose angle is closest to `deg` (for angle-indexed animations). */
   frameForAngle(anim: SpriteAnimation, deg: number) {
     const a = anim.angles;

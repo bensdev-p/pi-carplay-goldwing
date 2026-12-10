@@ -12,6 +12,8 @@ import { buildGull } from './gull';
 import { buildSplash } from './splash';
 import { buildCar } from './car';
 import { buildRoadside } from './roadside';
+import { buildBikes } from './bikes';
+import { buildProps3d } from './props3d';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.join(ROOT, 'assets/sprites');
@@ -23,6 +25,8 @@ const BUILDERS: Record<string, (out: string) => unknown> = {
   splash: buildSplash,
   car: buildCar,
   roadside: buildRoadside,
+  bikes: buildBikes,
+  props3d: buildProps3d,
 };
 
 const only = process.argv.slice(2);
