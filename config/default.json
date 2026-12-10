@@ -1,0 +1,46 @@
+{
+  "display": {
+    "width": 1280,
+    "height": 400,
+    "physicalMm": null,
+    "defaultPixelScale": 2,
+    "smoothScaling": false
+  },
+  "theme": {
+    "palette": "blue",
+    "brightness": 1.0,
+    "nightBrightness": 0.45,
+    "dimMode": "auto"
+  },
+  "location": {
+    "timeZone": "America/Chicago",
+    "lat": 38.6,
+    "lon": -90.2
+  },
+  "clock": {
+    "hour12": true,
+    "dateFormat": "us"
+  },
+  "audio": {
+    "source": "procedural",
+    "bands": 32,
+    "seed": 1984
+  },
+  "scenes": {
+    "order": ["spectrum"],
+    "enabled": { "spectrum": true },
+    "startScene": "spectrum",
+    "overrides": {}
+  },
+  "attract": {
+    "enabled": true,
+    "intervalSec": 45,
+    "transitions": ["wipe", "dissolve", "scanline"],
+    "transitionMs": 900
+  },
+  "debug": {
+    "overlay": false,
+    "throttle": "off",
+    "throttleFactor": 5
+  }
+}

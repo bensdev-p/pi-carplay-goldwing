@@ -1,0 +1,14 @@
+{
+  "_comment": "Single source of truth for input. A GPIO rotary encoder + buttons should emit these key codes (KeyboardEvent.code). Values are an action name, or {press,long,longMs} for keys with a long-press.",
+  "ArrowRight": "next",
+  "ArrowLeft": "prev",
+  "Enter": { "press": "toggleDim", "long": "settings", "longMs": 700 },
+  "Space": { "press": "toggleDim", "long": "settings", "longMs": 700 },
+  "Escape": "back",
+  "Backquote": "debug",
+  "KeyD": "debug",
+  "KeyT": "throttle",
+  "KeyA": "attractToggle",
+  "KeyS": "audioSource",
+  "KeyF": "fullscreen"
+}

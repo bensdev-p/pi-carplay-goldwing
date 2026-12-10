@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idle Display</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+      body.dev { cursor: default; background: #111; }
+      #app { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      // Show the cursor and a grey surround on the desktop; the kiosk passes ?kiosk.
+      if (!location.search.includes('kiosk')) document.body.classList.add('dev');
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
